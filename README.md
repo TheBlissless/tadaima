@@ -1,4 +1,4 @@
-﻿# Tadaima
+# Tadaima
 
 A tiny, dependency-free native Discord Rich Presence **host** for Windows, written in **Go**.
 
@@ -36,10 +36,6 @@ Open `http://127.0.0.1:3721/` for the local dashboard (status, enable/disable, u
 ### Multi-tab behavior (Miruro)
 
 With several Miruro tabs open, only the **most recently opened/focused Miruro tab** drives the presence - the extension's background worker enforces this. When that tab is closed or navigates away, the next newest tab takes over immediately instead of the presence dropping or flickering between tabs.
-
-### Can two presences show at the same time?
-
-No. Discord renders **one** rich presence activity per user at a time - every `SET_ACTIVITY` overwrites the previous one, so two sites can't be displayed simultaneously. Multiple extensions can be connected to Tadaima at once; the host and extensions arbitrate which single activity is shown. Tadaima's per-plugin enable/disable and store architecture are there so any one of your installed site presences can take that slot.
 
 ## Config
 
