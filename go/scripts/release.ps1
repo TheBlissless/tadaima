@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds and publishes a GitHub Release for TheBlissless/mrpc (the Tadaima repo) with all assets.
+  Builds and publishes a GitHub Release for TheBlissless/tadaima () with all assets.
   Requires GH_TOKEN or GITHUB_TOKEN (classic PAT with repo / contents:write).
 .EXAMPLE
   $env:GH_TOKEN = 'ghp_...'; .\release.ps1 -Version 1.0.0
@@ -31,7 +31,7 @@ $headers = @{
   "Accept"        = "application/vnd.github+json"
   "User-Agent"    = "tadaima-release"
 }
-$repo = "TheBlissless/mrpc"
+$repo = "TheBlissless/tadaima"
 $tag = "v$Version"
 $api = "https://api.github.com/repos/$repo"
 
@@ -46,7 +46,7 @@ catch {
   $body = @{
     tag_name         = $tag
     name             = "Tadaima v$Version (Go)"
-    body             = "Per-user, no-admin Go Rich Presence host for Windows.`n`nAssets:`n- ``tadaima-go-setup.exe``: per-user installer`n- ``tadaima-go-windows-amd64.zip``: portable executable + auto-updater archive`n- ``checksums.txt``: SHA-256 checksums"
+    body             = "Per-user, no-admin Go Rich Presence host for Windows.`n`nAssets:`n- ``tadaima-go-setup.exe``: per-user installer`n- ``tadaima.exe``: standalone tray host`n- ``tadaima-go-windows-amd64.zip``: portable package / auto-updater archive`n- ``miruro-rpc-extension.zip``: Miruro browser extension (unpack/load in Chrome)"
     draft            = [bool]$Draft
     prerelease       = [bool]$Prerelease
     generate_release_notes = $false
@@ -54,7 +54,7 @@ catch {
   $release = Invoke-RestMethod -Uri "$api/releases" -Headers $headers -Method Post -Body $body -ContentType "application/json; charset=utf-8"
 }
 
-$assets = @("tadaima-go-windows-amd64.zip", "tadaima-go-setup.exe", "checksums.txt")
+$assets = @("tadaima-go-setup.exe", "tadaima.exe", "tadaima-go-windows-amd64.zip", "miruro-rpc-extension.zip")
 foreach ($name in $assets) {
   $path = Join-Path $buildDir $name
   if (-not (Test-Path $path)) { throw "Missing release asset: $path" }

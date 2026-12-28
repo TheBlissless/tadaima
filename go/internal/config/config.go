@@ -13,8 +13,8 @@ import (
 )
 
 const DefaultClientID = "1577062623277490327"
-const Repo = "TheBlissless/mrpc"
-const DefaultCatalogURL = "https://raw.githubusercontent.com/TheBlissless/mrpc/main/presences/catalog.json"
+const Repo = "TheBlissless/tadaima"
+const DefaultCatalogURL = "https://raw.githubusercontent.com/TheBlissless/tadaima/main/presences/catalog.json"
 
 // Config is the on-disk configuration.
 type Config struct {

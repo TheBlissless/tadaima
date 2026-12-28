@@ -18,7 +18,7 @@ New-Item -ItemType Directory -Force -Path $buildDir | Out-Null
 function Find-Makensis([string]$ToolsDir) {
   $candidates = @(
     (Join-Path $ToolsDir "nsis\makensis.exe"),
-    "$env:LOCALAPPDATA\mrpc-tools\nsis-3.11\makensis.exe",
+    "$env:LOCALAPPDATA\tadaima-tools\nsis-3.11\makensis.exe",
     "C:\Program Files (x86)\NSIS\makensis.exe",
     "C:\Program Files\NSIS\makensis.exe"
   )
@@ -51,6 +51,22 @@ try {
   Remove-Item $zipTmp -Recurse -Force
   Write-Host "    zip: $((Get-Item $zipPath).Length) bytes"
 
+  $extSrc = Join-Path (Split-Path -Parent $goRoot) "miruro-rpc-extension"
+  $extZip = Join-Path $buildDir "miruro-rpc-extension.zip"
+  $extTmp = Join-Path $buildDir ".extstage"
+  if (Test-Path $extTmp) { Remove-Item $extTmp -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path (Join-Path $extTmp "miruro-rpc-extension") | Out-Null
+  Copy-Item (Join-Path $extSrc "manifest.json") (Join-Path $extTmp "miruro-rpc-extension\manifest.json") -Force
+  Copy-Item (Join-Path $extSrc "background.js") (Join-Path $extTmp "miruro-rpc-extension\background.js") -Force
+  Copy-Item (Join-Path $extSrc "content.js") (Join-Path $extTmp "miruro-rpc-extension\content.js") -Force
+  Copy-Item (Join-Path $extSrc "iframe.js") (Join-Path $extTmp "miruro-rpc-extension\iframe.js") -Force
+  New-Item -ItemType Directory -Force -Path (Join-Path $extTmp "miruro-rpc-extension\icons") | Out-Null
+  Copy-Item (Join-Path $extSrc "icons\*") (Join-Path $extTmp "miruro-rpc-extension\icons\") -Force
+  if (Test-Path $extZip) { Remove-Item $extZip -Force }
+  Compress-Archive -Path (Join-Path $extTmp "miruro-rpc-extension") -DestinationPath $extZip
+  Remove-Item $extTmp -Recurse -Force
+  Write-Host "    ext: $((Get-Item $extZip).Length) bytes"
+
   $installer = Join-Path $buildDir "tadaima-go-setup.exe"
   if (-not $SkipInstaller) {
     $makensis = Find-Makensis -ToolsDir $toolsDir
@@ -81,18 +97,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
     Write-Host "    setup: $((Get-Item $installer).Length) bytes"
   }
-
-  $lines = @()
-  foreach ($f in @($zipPath, $installer)) {
-    if (Test-Path $f) {
-      $hash = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLowerInvariant()
-      $lines += "$hash *$([System.IO.Path]::GetFileName($f))"
-    }
-  }
   $sums = Join-Path $buildDir "checksums.txt"
-  $lines | Set-Content -Path $sums -Encoding ascii
+  if (Test-Path $sums) { Remove-Item $sums -Force }
   Write-Host "==> Done. Release artifacts in $buildDir"
-  Get-Content $sums
+  Get-ChildItem $buildDir -File | Select-Object Name,Length | Format-Table -Auto
 }
 finally {
   Pop-Location

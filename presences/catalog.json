@@ -6,9 +6,9 @@
       "name": "AniList",
       "version": "1.0.0",
       "description": "Example store presence manifest demonstrating the plugin format (needs an extension sending X-Tadaima-Plugin: anilist).",
-      "manifest_url": "https://raw.githubusercontent.com/TheBlissless/mrpc/main/presences/anilist.json",
+      "manifest_url": "https://raw.githubusercontent.com/TheBlissless/tadaima/main/presences/anilist.json",
       "sha256": "9d7d6453f5f3b48290398a1aeae82bad33fc721f09d944a518c341e971a2a86a",
-      "source_url": "https://github.com/TheBlissless/mrpc"
+      "source_url": "https://github.com/TheBlissless/tadaima"
     }
   ]
 }

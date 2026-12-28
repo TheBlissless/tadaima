@@ -18,7 +18,7 @@ Tadaima is site-agnostic: browser extensions watch their site, POST the activity
 
 ## Install
 
-Download `tadaima-go-setup.exe` from the [latest release](https://github.com/TheBlissless/mrpc/releases/latest) and run it. It installs **per-user** to:
+Download `tadaima-go-setup.exe` from the [latest release](https://github.com/TheBlissless/tadaima/releases/latest) and run it. It installs **per-user** to:
 
 ```
 %LOCALAPPDATA%\Programs\tadaima
@@ -60,7 +60,7 @@ No. Discord renders **one** rich presence activity per user at a time — every 
   "start_with_windows": true,
   "auto_update": true,
   "log_level": "trace",
-  "catalog_url": "https://raw.githubusercontent.com/TheBlissless/mrpc/main/presences/catalog.json",
+  "catalog_url": "https://raw.githubusercontent.com/TheBlissless/tadaima/main/presences/catalog.json",
   "bridge_port": 3721
 }
 ```
