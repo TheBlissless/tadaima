@@ -79,7 +79,7 @@ func (s *Server) wrap(next http.Handler) http.Handler {
 		s.log.Trace("HTTP %s %s from=%s", r.Method, r.URL.String(), r.RemoteAddr)
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Tadaima-Plugin, X-Tadaima-Origin, X-Tadaima-Plugin, X-Tadaima-Origin")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Tadaima-Plugin, X-Tadaima-Origin")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
