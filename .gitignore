@@ -1,0 +1,20 @@
+﻿# Build outputs / local runtime
+go/build/
+*.log
+
+# Local config
+config.json
+
+# Downloaded toolchains
+go/tools/nsis/
+go/tools/nsis-*.zip
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Future C#/Rust build outputs
+c#/bin/
+c#/obj/
+rust/target/

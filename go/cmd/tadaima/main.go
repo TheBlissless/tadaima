@@ -1,0 +1,454 @@
+// tadaima — a tiny, dependency-free Windows tray host that relays browser
+// Rich Presence activities from any number of site extensions to Discord
+// over local IPC. Site support is plugin-based (see internal/presence).
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"tadaima/assets"
+	"tadaima/internal/bridge"
+	"tadaima/internal/config"
+	"tadaima/internal/discord"
+	"tadaima/internal/logx"
+	"tadaima/internal/presence"
+	"tadaima/internal/store"
+	"tadaima/internal/update"
+	"tadaima/internal/win32"
+)
+
+// Version is stamped at build time via -ldflags "-X main.version=...".
+var version = "1.0.0"
+
+const (
+	updateAssetName = "tadaima-go-windows-amd64.zip"
+	runValueName    = "Tadaima"
+
+	cmdEnabled    uint16 = 1
+	cmdAutostart  uint16 = 2
+	cmdAutoUpdate uint16 = 3
+	cmdCheckUpd   uint16 = 4
+	cmdDashboard  uint16 = 5
+	cmdViewLog    uint16 = 6
+	cmdExit       uint16 = 7
+	cmdStore      uint16 = 8
+	cmdPresence0  uint16 = 100
+)
+
+type app struct {
+	version    string
+	dir        string
+	log        *logx.Logger
+	cfg        *config.Store
+	engine     *presence.Engine
+	store      *store.Store
+	discord    *discord.Client
+	updater    *update.Updater
+	bridge     *bridge.Server
+	tray       *win32.Tray
+	ctx        context.Context
+	cancel     context.CancelFunc
+	started    time.Time
+
+	mu             sync.RWMutex
+	lastActivity   map[string]any
+	activePresence string
+	discordOnline  bool
+}
+
+func main() {
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "tadaima: cannot locate executable:", err)
+		return
+	}
+	exe, err = filepath.Abs(exe)
+	if err != nil {
+		return
+	}
+	dir := filepath.Dir(exe)
+	logPath := filepath.Join(dir, "tadaima.log")
+	log, err := logx.Open(logPath, logx.LevelTrace)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "tadaima: cannot open log file:", err)
+		return
+	}
+	defer log.Close()
+	log.Info("=== Tadaima v%s starting (pid=%d exe=%s) ===", version, os.Getpid(), exe)
+	log.Enter()
+
+	// Single-instance guard: another tray host would fight over port 3721 and
+	// Discord's IPC channel.
+	mutexName := `Local\tadaima_1577062623277490327`
+	mutex, ok, merr := win32.AcquireSingleton(mutexName)
+	if merr != nil {
+		log.Err("singleton mutex", merr)
+		return
+	}
+	if !ok {
+		log.Warn("another Tadaima instance is already running; exiting")
+		return
+	}
+	defer win32.CloseHandle(mutex)
+
+	a := &app{version: version, dir: dir, log: log, started: time.Now()}
+	a.ctx, a.cancel = context.WithCancel(context.Background())
+	defer a.cancel()
+
+	a.updater = update.New(version, dir, config.Repo, updateAssetName, nil, log, nil)
+	a.updater.Cleanup()
+	if a.updater.Info().RestartPending {
+		a.log.Info("started after update to v%s", version)
+	}
+
+	cfg, err := config.Load(filepath.Join(dir, "config.json"), log)
+	if err != nil {
+		log.Err("load config", err)
+		return
+	}
+	a.cfg = cfg
+	log.SetLevel(logx.ParseLevel(cfg.Get().LogLevel))
+
+	// Keep the HKCU Run entry in sync with the saved setting.
+	if err := win32.SetRunKey(runValueName, exe, cfg.Get().StartWithWindows, log); err != nil {
+		log.Err("sync Start with Windows", err)
+	}
+
+	a.engine = presence.New(filepath.Join(dir, "plugins"), log, cfg.Get().DisabledPresences)
+	if err := a.engine.Load(); err != nil {
+		log.Err("load presence engine", err)
+	}
+	a.store = store.New(cfg.Get().CatalogURL, a.engine, log)
+
+	a.updater = update.New(version, dir, config.Repo, updateAssetName, cfg, log, func(info update.Info) {
+		log.Trace("updater state: available=%v latest=%s updating=%v", info.UpdateAvailable, info.LatestVersion, info.Updating)
+	})
+
+	a.discord = discord.New(cfg.Get().ClientID, log, func(connected bool) {
+		a.mu.Lock()
+		a.discordOnline = connected
+		a.mu.Unlock()
+		a.refreshTray()
+	})
+
+	port := cfg.Get().BridgePort
+	a.bridge = bridge.New(fmt.Sprintf("127.0.0.1:%d", port), a, log)
+	addr, err := a.bridge.Start()
+	if err != nil {
+		log.Err("start HTTP bridge", err)
+		return
+	}
+	log.Info("bridge ready at http://%s/activity (extension POST target)", addr)
+
+	a.tray, err = win32.NewTray(a.tooltip(), assets.IconEnabled, assets.IconDisabled,
+		a.buildMenu, a.onCommand, log)
+	if err != nil {
+		log.Err("create tray icon", err)
+		return
+	}
+
+	go a.discord.Start()
+	go a.updater.StartLoop(a.ctx)
+
+	log.Info("Tadaima v%s initialized and running", version)
+	a.tray.Run() // main thread Win32 message loop
+
+	log.Info("=== Tadaima shutting down ===")
+	a.cancel()
+	a.discord.Close()
+	a.bridge.Shutdown()
+	log.Leave()
+}
+
+func (a *app) tooltip() string {
+	c := a.cfg.Get()
+	state := "Enabled"
+	if !c.Enabled {
+		state = "Disabled"
+	}
+	disc := "Discord offline"
+	a.mu.RLock()
+	if a.discordOnline {
+		disc = "Discord connected"
+	}
+	a.mu.RUnlock()
+	return fmt.Sprintf("Tadaima v%s - %s - %s", a.version, state, disc)
+}
+
+func (a *app) refreshTray() {
+	if a.tray == nil {
+		return
+	}
+	a.log.Enter()
+	defer a.log.Leave()
+	a.tray.SetState(a.cfg.Get().Enabled, a.tooltip())
+}
+
+func (a *app) buildMenu() []win32.MenuItem {
+	a.log.Enter()
+	defer a.log.Leave()
+	c := a.cfg.Get()
+	items := []win32.MenuItem{
+		{ID: cmdEnabled, Label: "Enabled", Checked: c.Enabled},
+		{ID: cmdAutostart, Label: "Start with Windows", Checked: c.StartWithWindows},
+		{ID: cmdAutoUpdate, Label: "Auto-update", Checked: c.AutoUpdate},
+		{Separator: true},
+	}
+	presences := a.engine.List()
+	sub := make([]win32.MenuItem, 0, len(presences)+2)
+	for i, p := range presences {
+		sub = append(sub, win32.MenuItem{
+			ID: cmdPresence0 + uint16(i), Label: p.Name, Checked: p.Enabled,
+		})
+	}
+	sub = append(sub, win32.MenuItem{Separator: true},
+		win32.MenuItem{ID: cmdStore, Label: "Presence Store (Dashboard)..."})
+	items = append(items, win32.MenuItem{Label: "Presences", Children: sub},
+		win32.MenuItem{ID: cmdDashboard, Label: "Open Dashboard"},
+		win32.MenuItem{ID: cmdCheckUpd, Label: "Check for Updates"},
+		win32.MenuItem{Separator: true},
+		win32.MenuItem{ID: cmdViewLog, Label: "View Log"},
+		win32.MenuItem{ID: cmdExit, Label: "Exit"})
+	return items
+}
+
+func (a *app) onCommand(id uint16) {
+	a.log.Enter(id)
+	defer a.log.Leave()
+	c := a.cfg.Get()
+	switch {
+	case id == win32.CmdDoubleClick || id == cmdDashboard || id == cmdStore:
+		a.OpenDashboard()
+	case id == cmdEnabled:
+		_ = a.SetEnabled(!c.Enabled)
+	case id == cmdAutostart:
+		_ = a.SetAutostart(!c.StartWithWindows)
+	case id == cmdAutoUpdate:
+		_ = a.SetAutoUpdate(!c.AutoUpdate)
+	case id == cmdCheckUpd:
+		info, err := a.CheckUpdate(true)
+		if err != nil {
+			a.tray.Balloon("Tadaima update", err.Error(), true)
+		} else if info.UpdateAvailable {
+			a.tray.Balloon("Tadaima update", "Version "+info.LatestVersion+" is available", false)
+		} else {
+			a.tray.Balloon("Tadaima update", "You are up to date", false)
+		}
+	case id == cmdViewLog:
+		a.ViewLog()
+	case id == cmdExit:
+		a.Exit()
+	case id >= cmdPresence0:
+		list := a.engine.List()
+		idx := int(id - cmdPresence0)
+		if idx >= 0 && idx < len(list) {
+			_ = a.SetPresenceEnabled(list[idx].ID, !list[idx].Enabled)
+		}
+	default:
+		a.log.Warn("unknown tray command id=%d", id)
+	}
+}
+
+/* ── bridge.App implementation ─────────────────────────────────────────── */
+
+func (a *app) OnActivity(env presence.Envelope) {
+	a.log.Enter(env.Clear, env.Plugin, env.Details, env.State)
+	defer a.log.Leave()
+
+	m := a.engine.Resolve(env)
+	if m == nil {
+		a.log.Warn("no matching presence plugin; ignoring activity")
+		return
+	}
+	if !a.engine.IsEnabled(m.ID) {
+		a.log.Trace("presence %s disabled; ignoring", m.ID)
+		return
+	}
+
+	if env.Clear {
+		a.log.Info("clearing Discord presence (plugin=%s)", m.ID)
+		a.mu.Lock()
+		a.lastActivity = nil
+		a.activePresence = ""
+		a.mu.Unlock()
+		if a.cfg.Get().Enabled {
+			if err := a.discord.SetActivity(nil); err != nil {
+				a.log.Err("clear Discord activity", err)
+			}
+		}
+		return
+	}
+
+	activity := a.engine.ToDiscord(env.Activity, m)
+	a.mu.Lock()
+	a.lastActivity = activity
+	a.activePresence = m.ID
+	a.mu.Unlock()
+	a.log.Info("activity from %s: details=%q state=%q", m.ID, env.Details, env.State)
+
+	if !a.cfg.Get().Enabled {
+		a.log.Trace("presence globally disabled; stored activity for replay")
+		return
+	}
+	if err := a.discord.SetActivity(activity); err != nil {
+		a.log.Err("SET_ACTIVITY", err)
+	}
+}
+
+func (a *app) Enabled() bool             { return a.cfg.Get().Enabled }
+func (a *app) Autostart() bool           { return a.cfg.Get().StartWithWindows }
+func (a *app) AutoUpdate() bool          { return a.cfg.Get().AutoUpdate }
+func (a *app) DiscordConnected() bool    { a.mu.RLock(); defer a.mu.RUnlock(); return a.discordOnline }
+func (a *app) UpdateInfo() update.Info   { return a.updater.Info() }
+func (a *app) Presences() []presence.View { return a.engine.List() }
+func (a *app) Version() string           { return a.version }
+func (a *app) LogPath() string           { return a.log.Path() }
+
+func (a *app) LastActivity() map[string]any {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.lastActivity
+}
+
+func (a *app) ActivePresence() string {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.activePresence
+}
+
+func (a *app) SetEnabled(v bool) error {
+	a.log.Enter(v)
+	defer a.log.Leave()
+	if _, err := a.cfg.Update(func(c *config.Config) { c.Enabled = v }); err != nil {
+		return err
+	}
+	a.refreshTray()
+	if v {
+		a.mu.RLock()
+		last := a.lastActivity
+		a.mu.RUnlock()
+		if last != nil {
+			a.log.Info("re-enabling presence, replaying last activity")
+			if err := a.discord.SetActivity(last); err != nil {
+				a.log.Err("replay on enable", err)
+			}
+		}
+	} else {
+		a.log.Info("clearing Discord presence on disable")
+		if err := a.discord.SetActivity(nil); err != nil {
+			a.log.Err("clear on disable", err)
+		}
+	}
+	return nil
+}
+
+func (a *app) SetAutostart(v bool) error {
+	a.log.Enter(v)
+	defer a.log.Leave()
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if err := win32.SetRunKey(runValueName, exe, v, a.log); err != nil {
+		return err
+	}
+	_, err = a.cfg.Update(func(c *config.Config) { c.StartWithWindows = v })
+	return err
+}
+
+func (a *app) SetAutoUpdate(v bool) error {
+	a.log.Enter(v)
+	defer a.log.Leave()
+	_, err := a.cfg.Update(func(c *config.Config) { c.AutoUpdate = v })
+	return err
+}
+
+func (a *app) CheckUpdate(apply bool) (update.Info, error) {
+	a.log.Enter(apply)
+	defer a.log.Leave()
+	return a.updater.Check(a.ctx, apply)
+}
+
+func (a *app) Catalog(ctx context.Context) (*store.Catalog, error) {
+	a.log.Enter()
+	defer a.log.Leave()
+	a.store.SetCatalogURL(a.cfg.Get().CatalogURL)
+	return a.store.FetchCatalog(ctx)
+}
+
+func (a *app) InstallPresence(ctx context.Context, item store.Item) error {
+	a.log.Enter(item.ID)
+	defer a.log.Leave()
+	_, err := a.store.Install(ctx, item)
+	return err
+}
+
+func (a *app) RemovePresence(id string) error {
+	a.log.Enter(id)
+	defer a.log.Leave()
+	return a.engine.Remove(id)
+}
+
+func (a *app) SetPresenceEnabled(id string, enabled bool) error {
+	a.log.Enter(id, enabled)
+	defer a.log.Leave()
+	if !a.engine.IsEnabled(id) && enabled {
+		// Ensure the presence exists before enabling.
+		found := false
+		for _, p := range a.engine.List() {
+			if p.ID == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return fmt.Errorf("unknown presence %q", id)
+		}
+	}
+	_, err := a.cfg.Update(func(c *config.Config) {
+		set := make(map[string]bool, len(c.DisabledPresences))
+		for _, d := range c.DisabledPresences {
+			set[d] = true
+		}
+		if enabled {
+			delete(set, id)
+		} else {
+			set[id] = true
+		}
+		c.DisabledPresences = make([]string, 0, len(set))
+		for k := range set {
+			c.DisabledPresences = append(c.DisabledPresences, k)
+		}
+	})
+	if err == nil {
+		a.engine.SetDisabled(a.cfg.Get().DisabledPresences)
+	}
+	return err
+}
+
+func (a *app) OpenDashboard() {
+	a.log.Enter()
+	defer a.log.Leave()
+	c := a.cfg.Get()
+	_ = win32.OpenURL(fmt.Sprintf("http://127.0.0.1:%d/", c.BridgePort))
+}
+
+func (a *app) ViewLog() {
+	a.log.Enter()
+	defer a.log.Leave()
+	a.log.Flush()
+	_ = win32.OpenURL(a.log.Path())
+}
+
+func (a *app) Exit() {
+	a.log.Enter()
+	defer a.log.Leave()
+	if a.tray != nil {
+		a.tray.Stop()
+	}
+}

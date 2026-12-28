@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tadaima — Dashboard</title>
+<style>
+:root{--bg:#1e1f22;--panel:#2b2d31;--panel2:#313338;--text:#f2f3f5;--muted:#949ba4;--accent:#5865f2;--green:#23a55a;--red:#f23f43;--line:rgba(255,255,255,.07)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI",system-ui,sans-serif;padding:28px 16px}
+main{max-width:760px;margin:0 auto}
+header{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+.logo{width:36px;height:36px;border-radius:10px;background:var(--accent);display:grid;place-items:center;font-weight:700;font-size:15px}
+h1{font-size:20px;margin:0} .sub{color:var(--muted);font-size:12px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:14px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0} .row small{display:block;color:var(--muted)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:99px;background:var(--panel2);color:var(--muted)}
+.pill.on{color:#7ee0a3;background:rgba(35,165,90,.15)} .pill.off{color:#ff9a9c;background:rgba(242,63,67,.15)}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit;transition:background .15s,transform .1s}
+button:hover{background:#3f4147} button:active{transform:scale(.97)}
+button.primary{background:var(--accent);border-color:transparent;color:#fff}
+button.primary:hover{background:#4752c4} button:disabled{opacity:.5;cursor:default}
+.switch{position:relative;width:40px;height:22px;border-radius:99px;background:#4e5058;border:0;padding:0;flex:none;transition:background .18s}
+.switch.on{background:var(--green)} .switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .18s}
+.switch.on::after{transform:translateX(18px)}
+.list{display:flex;flex-direction:column;gap:8px}
+.card{background:var(--panel2);border-radius:8px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.card b{font-size:13px} .card small{color:var(--muted);display:block}
+.actions{display:flex;gap:6px;flex-wrap:wrap} .msg{color:var(--muted);font-size:12px;min-height:18px;margin-top:8px}
+code{background:var(--panel2);padding:2px 6px;border-radius:4px;font-size:12px;color:#c9cdfb;word-break:break-all}
+footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="logo">t</div>
+  <div><h1>Tadaima</h1><div class="sub" id="version">Discord Rich Presence host</div></div>
+  <div style="margin-left:auto" id="discordPill" class="pill off"><span class="dot"></span>Discord offline</div>
+</header>
+
+<section>
+  <h2>Status</h2>
+  <div class="row"><div><b>Rich Presence</b><small id="activity">No activity</small></div><button id="enabledBtn" class="switch" title="Enable / disable"></button></div>
+  <div class="row"><div><b>Start with Windows</b><small>Launch automatically at sign-in</small></div><button id="autostartBtn" class="switch" title="Start with Windows"></button></div>
+  <div class="row"><div><b>Auto-update</b><small id="updateInfo">Checking…</small></div><button id="autoUpdateBtn" class="switch" title="Auto-update"></button></div>
+  <div class="row"><div><b>Active presence</b><small id="activePresence">—</small></div><div class="actions"><button id="checkUpdateBtn">Check for updates</button><button id="installUpdateBtn" class="primary" disabled>Install update</button></div></div>
+</section>
+
+<section>
+  <h2>Installed Presences</h2>
+  <div class="list" id="presences"></div>
+  <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+    <button id="loadCatalogBtn" class="primary">Load Store Catalog</button>
+    <span class="msg" id="storeMsg"></span>
+  </div>
+  <div class="list" id="catalog" style="margin-top:12px"></div>
+</section>
+
+<section>
+  <h2>Logs &amp; App</h2>
+  <div class="row"><div><b>Trace log</b><small id="logPath">—</small></div><div class="actions"><button id="viewLogBtn">Open log</button><button id="exitBtn">Exit Tadaima</button></div></div>
+  <div class="msg" id="actionMsg"></div>
+</section>
+<footer>Tadaima · lightweight native Discord Rich Presence host</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let state = null, catalog = null;
+
+async function api(path, data) {
+  const r = await fetch(path, data === undefined ? {} : {
+    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(data)
+  });
+  return r.json();
+}
+async function refresh() {
+  try {
+    state = await api('/status');
+    $('version').textContent = 'v' + state.version + ' · Discord Rich Presence host';
+    $('discordPill').className = 'pill ' + (state.discord_connected ? 'on' : 'off');
+    $('discordPill').innerHTML = '<span class="dot"></span>' + (state.discord_connected ? 'Discord connected' : 'Discord offline');
+    $('enabledBtn').className = 'switch' + (state.enabled ? ' on' : '');
+    $('autostartBtn').className = 'switch' + (state.autostart ? ' on' : '');
+    $('autoUpdateBtn').className = 'switch' + (state.auto_update ? ' on' : '');
+    const a = state.activity;
+    $('activity').textContent = a ? [a.details, a.state].filter(Boolean).join(' · ') : (state.enabled ? 'Waiting for a supported site' : 'Disabled');
+    $('activePresence').textContent = state.active_presence || '—';
+    const u = state.update || {};
+    $('updateInfo').textContent = u.latest_version
+      ? (u.update_available ? 'Version ' + u.latest_version + ' available' : 'Up to date (' + u.current_version + ')')
+      : 'Enabled · checks GitHub Releases';
+    $('logPath').textContent = state.log_path || '—';
+    $('installUpdateBtn').disabled = !u.update_available;
+    renderPresences();
+  } catch (e) { $('activity').textContent = 'Bridge unavailable: ' + e; }
+}
+function renderPresences() {
+  const el = $('presences'); el.innerHTML = '';
+  for (const p of state.presences || []) {
+    const c = document.createElement('div'); c.className = 'card';
+    const info = document.createElement('div');
+    info.innerHTML = '<b>' + esc(p.name) + '</b><small>' + esc(p.id) + ' · v' + esc(p.version) + (p.built_in ? ' · built-in' : '') + '</small>';
+    const act = document.createElement('div'); act.className = 'actions';
+    const toggle = document.createElement('button');
+    toggle.textContent = p.enabled ? 'Enabled' : 'Disabled';
+    toggle.onclick = () => api('/api/presences/toggle', {id:p.id, enabled:!p.enabled}).then(()=>refresh());
+    act.appendChild(toggle);
+    if (!p.built_in) {
+      const del = document.createElement('button'); del.textContent = 'Remove';
+      del.onclick = () => api('/api/presences/remove', {id:p.id}).then(()=>refresh());
+      act.appendChild(del);
+    }
+    c.append(info, act); el.appendChild(c);
+  }
+}
+function renderCatalog() {
+  const el = $('catalog'); el.innerHTML = '';
+  if (!catalog) return;
+  for (const item of catalog.presences || []) {
+    const c = document.createElement('div'); c.className = 'card';
+    const info = document.createElement('div');
+    info.innerHTML = '<b>' + esc(item.name) + '</b><small>' + esc(item.description || item.id) + ' · v' + esc(item.version || '1.0.0') + '</small>';
+    const act = document.createElement('div'); act.className = 'actions';
+    const b = document.createElement('button'); b.className = 'primary'; b.textContent = 'Install';
+    b.onclick = () => api('/api/store/install', item).then(r => {
+      $('storeMsg').textContent = r.ok ? 'Installed ' + item.name : (r.error || 'Install failed');
+      refresh();
+    });
+    act.appendChild(b); c.append(info, act); el.appendChild(c);
+  }
+}
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+$('enabledBtn').onclick = () => api('/api/toggle', {key:'enabled', value:!state.enabled}).then(()=>refresh());
+$('autostartBtn').onclick = () => api('/api/toggle', {key:'autostart', value:!state.autostart}).then(()=>refresh());
+$('autoUpdateBtn').onclick = () => api('/api/toggle', {key:'auto_update', value:!state.auto_update}).then(()=>refresh());
+$('checkUpdateBtn').onclick = () => { $('actionMsg').textContent = 'Checking GitHub Releases…'; api('/api/update', {apply:false}).then(r => {
+  const u = r.update || {};
+  $('actionMsg').textContent = r.ok ? (u.update_available ? 'Update ' + u.latest_version + ' available' : 'Up to date') : (u.last_error || 'Check failed');
+  refresh();
+}); };
+$('installUpdateBtn').onclick = () => { $('actionMsg').textContent = 'Installing update…'; api('/api/update', {apply:true}).then(()=>$('actionMsg').textContent='Restarting Tadaima…'); };
+$('loadCatalogBtn').onclick = () => api('/api/store/catalog').then(r => {
+  catalog = r.catalog || null;
+  $('storeMsg').textContent = r.ok ? 'Catalog loaded' : (r.error || 'Could not load catalog');
+  renderCatalog();
+});
+$('viewLogBtn').onclick = () => api('/api/log');
+$('exitBtn').onclick = () => api('/api/exit').then(()=>$('actionMsg').textContent='Tadaima is exiting…');
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>
