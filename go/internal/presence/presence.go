@@ -291,15 +291,15 @@ func (e *Engine) ToDiscord(a Activity, m *Manifest) map[string]any {
 // loading; reusing the last known cover for the same anime prevents the
 // Discord icon from flashing in place of the actual cover art.
 //
-// Only playback presences carry covers — they are Watching-type activities
-// with a small "website" image. Browsing screens (homepage, details, search)
-// also use type 3 now, but they show the Tadaima app logo and no small
-// image, so they never touch the cache. The cache key is the anime title,
-// which playback payloads carry as the big-image text.
+// Cover-bearing activities are the Watching ones tied to an anime: watch
+// pages and the anime details page. They key on the anime title, carried as
+// the big-image text. Other browsing screens (homepage, search, sections)
+// send the site logo as their big image, which equals the manifest fallback
+// — those never get remembered, so the cache stays anime-only.
 func (e *Engine) resolveCover(a Activity, given, fallbackImage string) string {
 	given = strings.TrimSpace(given)
-	if a.Type != 3 || strings.TrimSpace(a.SmallImageKey) == "" {
-		return given // not a playback activity — no cover to resolve
+	if a.Type != 3 {
+		return given // browsing-type activities don't resolve covers
 	}
 	title := strings.TrimSpace(firstNonEmpty(a.LargeImageText, a.Details))
 	if title == "" {

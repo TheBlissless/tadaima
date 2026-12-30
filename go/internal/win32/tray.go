@@ -1,6 +1,7 @@
 package win32
 
 import (
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -31,6 +32,8 @@ type Tray struct {
 	onCommand            func(uint16)
 	log                  *logx.Logger
 	wmProcCallback       uintptr
+
+	mu sync.Mutex // serializes nid access: notify runs on several threads
 }
 
 // NOTIFYICONDATAW layout matches the x64 Win32 ABI (976 bytes).
@@ -157,6 +160,8 @@ func UTF16Slice(s string, max int) []uint16 {
 }
 
 func (t *Tray) notify(msg uint32) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	r, _, err := procShellNotifyIconW.Call(uintptr(msg), uintptr(unsafe.Pointer(&t.nid)))
 	if r == 0 {
 		t.log.Error("Shell_NotifyIconW(msg=%d) failed: %v", msg, callErr(err))
@@ -167,12 +172,14 @@ func (t *Tray) notify(msg uint32) {
 func (t *Tray) SetState(enabled bool, title string) {
 	t.log.Enter(enabled, title)
 	defer t.log.Leave()
+	t.mu.Lock()
 	if enabled {
 		t.nid.HIcon = t.iconEnabled
 	} else {
 		t.nid.HIcon = t.iconDisabled
 	}
 	t.setTip(title)
+	t.mu.Unlock()
 	t.notify(NIM_MODIFY)
 }
 
@@ -180,6 +187,7 @@ func (t *Tray) SetState(enabled bool, title string) {
 func (t *Tray) Balloon(title, text string, isError bool) {
 	t.log.Enter(title, text, isError)
 	defer t.log.Leave()
+	t.mu.Lock()
 	t.nid.Flags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_INFO
 	copy(t.nid.Info[:], UTF16Slice(text, len(t.nid.Info)))
 	copy(t.nid.InfoTitle[:], UTF16Slice(title, len(t.nid.InfoTitle)))
@@ -193,6 +201,7 @@ func (t *Tray) Balloon(title, text string, isError bool) {
 	t.nid.InfoTitle[0] = 0
 	t.nid.InfoFlags = 0
 	t.nid.Flags = NIF_ICON | NIF_MESSAGE | NIF_TIP
+	t.mu.Unlock()
 }
 
 // PostCommand wakes the tray message loop from another goroutine.
@@ -259,12 +268,18 @@ func (t *Tray) wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uin
 	return r
 }
 
+// dispatch runs a tray command. Commands can block for seconds (opening the
+// dashboard shells out, "Check for updates" hits GitHub) — running them on
+// the message-loop thread froze the tray, so double-click and right-click
+// stopped registering until the call returned. Handle them off-thread.
 func (t *Tray) dispatch(cmd uint16) {
 	t.log.Enter(cmd)
 	defer t.log.Leave()
-	if t.onCommand != nil {
-		t.onCommand(cmd)
+	if t.onCommand == nil {
+		return
 	}
+	onCommand := t.onCommand
+	go onCommand(cmd)
 }
 
 func (t *Tray) showMenu() {

@@ -17,13 +17,10 @@
   window.__TADAIMA_PRESENCE_MIRURO__ = true;
 
   const PLUGIN = 'miruro';
-  // The Miruro mark (this repo) — the small "website" image on watch pages.
+  // The Miruro mark (this repo) — the big image on browsing screens and the
+  // small "website" image on watch pages.
   const MIRURO_LOGO =
     'https://cdn.jsdelivr.net/gh/TheBlissless/tadaima@main/presences/miruro/icon128.png';
-  // The Tadaima app logo — the big image on every browsing screen (watch
-  // pages use the anime cover instead).
-  const TADAIMA_LOGO =
-    'https://cdn.jsdelivr.net/gh/TheBlissless/tadaima@main/extension/icons/icon128.png';
   // Fallback cover for watch pages (kept from the original design).
   const DEFAULT_LARGE_IMAGE =
     'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx813-ZhnFNOeCU5dQ.png';
@@ -153,6 +150,14 @@
   }
 
   function getEpisodeTitle() {
+    // The watch page marks the current episode title:
+    // <span data-spoiler-title="">Family Sights</span>
+    const spoiler = document.querySelector('span[data-spoiler-title]');
+    if (spoiler) {
+      const text = spoiler.textContent.trim();
+      if (text && !looksLikeEpisodeNumber(text)) return text;
+    }
+
     const h1 = document.querySelector('h1.line-clamp-2');
     if (h1) {
       const text = h1.textContent.trim();
@@ -247,9 +252,9 @@
   /* ── Activity building ─────────────────────────────────── */
   //
   // Every screen is a Watching activity with a single line of text under
-  // the header. Watch pages title with the episode (the anime title rides
-  // on the big image); browsing screens (homepage, details, search, the
-  // rest) show the Tadaima app logo as the big image and no small image —
+  // the header. Watch pages lead with the anime title ("Dragon Ball Z" /
+  // "ep8 - Family Sights"); browsing screens show the site mark as the big
+  // image (the details page uses the anime cover) and no small image —
   // the site mark is only the small corner image on watch pages.
 
   function buildActivity() {
@@ -266,19 +271,18 @@
       const timing = getVideoTiming();
       const paused = !!(timing && timing.paused);
 
-      // The title line is the episode; the anime title lives on the big image.
-      let details = episodeTitle || (episodeNumber ? `Episode ${episodeNumber}` : '') || animeName || 'Miruro';
-      let state = episodeNumber && episodeTitle ? `Episode ${episodeNumber}` : '';
-      if (paused) {
-        if (state) state += ' (Paused)';
-        else details += ' (Paused)';
-      }
+      // Anime title on the title line; "ep8 - Family Sights" below it.
+      let state = '';
+      if (episodeNumber) state = `ep${episodeNumber}`;
+      if (episodeTitle) state = state ? `${state} - ${episodeTitle}` : episodeTitle;
+      if (!state) state = 'Watching Episode';
+      if (paused) state += ' (Paused)';
 
       const payload = {
         clear: false,
         plugin: PLUGIN,
         type: 3, // Watching
-        details,
+        details: animeName || 'Miruro',
         state,
         largeImageKey: getLargeImageUrl() || DEFAULT_LARGE_IMAGE,
         largeImageText: animeName || 'Miruro',
@@ -286,7 +290,7 @@
         // as the small image in the corner — playback only.
         smallImageKey: MIRURO_LOGO,
         smallImageText: 'Miruro',
-        statusDisplayType: 1 // member list shows the episode title
+        statusDisplayType: 1 // member list shows the anime title
       };
 
       if (timing && !paused && timing.duration > 0) {
@@ -299,7 +303,7 @@
       return payload;
     }
 
-    /* Anime details page: "browsing anime" screen */
+    /* Anime details page: the anime's cover as the big image */
     if (kind === 'info') {
       const animeName = getAnimeTitle(false); // prefers #anime-title, then same-site links
       return {
@@ -307,8 +311,8 @@
         plugin: PLUGIN,
         type: 3, // Watching — browsing screens are watching activities too
         details: 'Browsing Anime Details',
-        largeImageKey: TADAIMA_LOGO,
-        largeImageText: animeName || 'Tadaima',
+        largeImageKey: getLargeImageUrl() || MIRURO_LOGO,
+        largeImageText: animeName || 'Miruro',
         startTimestamp: browseStartedAt
       };
     }
@@ -322,21 +326,21 @@
         plugin: PLUGIN,
         type: 3,
         details: query ? `Searching "${query}"` : 'Searching Miruro',
-        largeImageKey: TADAIMA_LOGO,
-        largeImageText: 'Tadaima',
+        largeImageKey: MIRURO_LOGO,
+        largeImageText: 'Miruro',
         startTimestamp: browseStartedAt
       };
     }
 
-    /* Homepage & the rest: "browsing Miruro" screen */
+    /* Homepage & the rest: the site mark, titled with the site name */
     if (path === '/' || path === '') {
       return {
         clear: false,
         plugin: PLUGIN,
         type: 3,
-        details: 'Browsing Homepage',
-        largeImageKey: TADAIMA_LOGO,
-        largeImageText: 'Tadaima',
+        details: 'Miruro',
+        largeImageKey: MIRURO_LOGO,
+        largeImageText: 'Miruro',
         startTimestamp: browseStartedAt
       };
     }
@@ -347,8 +351,8 @@
       plugin: PLUGIN,
       type: 3,
       details: section ? `Browsing ${section}` : 'Browsing Miruro',
-      largeImageKey: TADAIMA_LOGO,
-      largeImageText: 'Tadaima',
+      largeImageKey: MIRURO_LOGO,
+      largeImageText: 'Miruro',
       startTimestamp: browseStartedAt
     };
   }

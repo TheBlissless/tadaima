@@ -158,14 +158,23 @@ func TestToDiscordBrowsingOmitsStateAndSmallImage(t *testing.T) {
 		t.Fatalf("large_text = %v", assets["large_text"])
 	}
 
-	// A Watching-type activity without a small image never touches the
-	// cover cache (only playback presences carry covers).
-	cached := e.resolveCover(a, "https://cdn.example/cover.jpg", "")
-	if cached != "https://cdn.example/cover.jpg" {
-		t.Fatalf("browsing image unexpectedly resolved: %v", cached)
+	// The details page (Watching, no small image) carries an anime cover —
+	// it is cached like playback so a briefly missing cover comes back.
+	if got := e.resolveCover(a, "https://cdn.example/cover.jpg", "https://example.com/app-logo.png"); got != "https://cdn.example/cover.jpg" {
+		t.Fatalf("details-page cover not passed through: %v", got)
 	}
-	if len(e.covers) != 0 {
-		t.Fatalf("browsing activity polluted the cover cache: %v", e.covers)
+	if len(e.covers) != 1 || e.covers["JUJUTSU KAISEN"] != "https://cdn.example/cover.jpg" {
+		t.Fatalf("details-page cover not cached: %v", e.covers)
+	}
+
+	// Homepage-style browsing (big image = site logo = the manifest
+	// fallback) never gets remembered — the cache stays anime-only.
+	home := Activity{Type: 3, Details: "Miruro", LargeImageKey: "https://example.com/app-logo.png", LargeImageText: "Miruro"}
+	if got := e.resolveCover(home, "https://example.com/app-logo.png", "https://example.com/app-logo.png"); got != "https://example.com/app-logo.png" {
+		t.Fatalf("homepage image unexpectedly resolved: %v", got)
+	}
+	if len(e.covers) != 1 {
+		t.Fatalf("homepage browsing polluted the cover cache: %v", e.covers)
 	}
 }
 
