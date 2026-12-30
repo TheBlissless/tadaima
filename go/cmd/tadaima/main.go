@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,9 +27,8 @@ import (
 var version = "0.0.2"
 
 const (
-	updateAssetName  = "tadaima-go-windows-amd64.zip"
-	runValueName     = "Tadaima"
-	registryFileName = "extensions.json"
+	updateAssetName = "tadaima-go-windows-amd64.zip"
+	runValueName    = "Tadaima"
 
 	cmdEnabled    uint16 = 1
 	cmdAutostart  uint16 = 2
@@ -42,20 +42,20 @@ const (
 )
 
 type app struct {
-	version    string
-	dir        string
-	log        *logx.Logger
-	cfg        *config.Store
-	engine     *presence.Engine
-	store      *store.Store
-	xmgr       *store.Manager
-	discord    *discord.Client
-	updater    *update.Updater
-	bridge     *bridge.Server
-	tray       *win32.Tray
-	ctx        context.Context
-	cancel     context.CancelFunc
-	started    time.Time
+	version string
+	dir     string
+	log     *logx.Logger
+	cfg     *config.Store
+	engine  *presence.Engine
+	store   *store.Store
+	xmgr    *store.Manager
+	discord *discord.Client
+	updater *update.Updater
+	bridge  *bridge.Server
+	tray    *win32.Tray
+	ctx     context.Context
+	cancel  context.CancelFunc
+	started time.Time
 
 	mu             sync.RWMutex
 	lastActivity   map[string]any
@@ -126,10 +126,7 @@ func main() {
 		log.Err("load presence engine", err)
 	}
 	a.store = store.New(cfg.Get().CatalogURL, a.engine, log)
-	a.xmgr = store.NewManager(filepath.Join(dir, "extensions"), filepath.Join(dir, registryFileName), a.engine, log)
-	// Silent Firefox deployment: the ExtensionSettings policy is written to
-	// HKCU per the official GPO/ADMX template (no admin rights needed).
-	a.xmgr.Firefox = win32.FirefoxPolicyRegistry{}
+	a.xmgr = store.NewManager(filepath.Join(dir, "presences"), filepath.Join(dir, "browser-extension", "tadaima-extension"), a.engine, log)
 
 	a.updater = update.New(version, dir, config.Repo, updateAssetName, cfg, log, func(info update.Info) {
 		log.Trace("updater state: available=%v latest=%s updating=%v", info.UpdateAvailable, info.LatestVersion, info.Updating)
@@ -306,14 +303,13 @@ func (a *app) OnActivity(env presence.Envelope) {
 	}
 }
 
-func (a *app) Enabled() bool             { return a.cfg.Get().Enabled }
-func (a *app) Autostart() bool           { return a.cfg.Get().StartWithWindows }
-func (a *app) AutoUpdate() bool          { return a.cfg.Get().AutoUpdate }
-func (a *app) DiscordConnected() bool    { a.mu.RLock(); defer a.mu.RUnlock(); return a.discordOnline }
-func (a *app) UpdateInfo() update.Info   { return a.updater.Info() }
-func (a *app) Presences() []presence.View { return a.engine.List() }
-func (a *app) Version() string           { return a.version }
-func (a *app) LogPath() string           { return a.log.Path() }
+func (a *app) Enabled() bool           { return a.cfg.Get().Enabled }
+func (a *app) Autostart() bool         { return a.cfg.Get().StartWithWindows }
+func (a *app) AutoUpdate() bool        { return a.cfg.Get().AutoUpdate }
+func (a *app) DiscordConnected() bool  { a.mu.RLock(); defer a.mu.RUnlock(); return a.discordOnline }
+func (a *app) UpdateInfo() update.Info { return a.updater.Info() }
+func (a *app) Version() string         { return a.version }
+func (a *app) LogPath() string         { return a.log.Path() }
 
 func (a *app) LastActivity() map[string]any {
 	a.mu.RLock()
@@ -387,67 +383,65 @@ func (a *app) Catalog(ctx context.Context) (*store.Catalog, error) {
 	return a.store.FetchCatalog(ctx)
 }
 
-func (a *app) InstallPresence(ctx context.Context, item store.Item) error {
-	a.log.Enter(item.ID)
+/* ── presence store (PreMiD-style) ─────────────────────────────────────── */
+
+func (a *app) Presences() []store.PresView { return a.xmgr.Views() }
+
+func (a *app) ExtensionView() store.ExtensionInfo { return a.xmgr.ExtensionView() }
+
+func (a *app) ExtensionRev() int { return a.xmgr.Rev() }
+
+func (a *app) RegisterExtension(reg store.Registration) { a.xmgr.Register(reg) }
+
+func (a *app) SetupExtension(ctx context.Context) (string, error) {
+	a.log.Enter()
 	defer a.log.Leave()
-	return a.store.Install(ctx, item)
+	a.store.SetCatalogURL(a.cfg.Get().CatalogURL)
+	cat, err := a.store.FetchCatalog(ctx)
+	if err != nil {
+		return "", fmt.Errorf("load presence catalog: %w", err)
+	}
+	return a.xmgr.SetupExtension(ctx, cat)
 }
 
-func (a *app) RemovePresence(id string) error {
-	a.log.Enter(id)
+func (a *app) OpenExtensionFolder() error {
+	a.log.Enter()
 	defer a.log.Leave()
-	return a.engine.Remove(id)
+	if !a.xmgr.ExtensionInstalled() {
+		return errors.New("the browser extension is not set up yet")
+	}
+	return win32.OpenURL(a.xmgr.ExtensionFolder())
 }
 
-/* ── store extensions (browser extension packages) ────────────────────── */
-
-func (a *app) Extensions() []store.ExtView { return a.xmgr.Views() }
-
-func (a *app) ExtensionSelf(id string) store.SelfState { return a.xmgr.Self(id) }
-
-func (a *app) RegisterExtension(reg store.Registration) store.SelfState {
-	return a.xmgr.Register(reg)
-}
-
-func (a *app) InstallStoreExtension(ctx context.Context, id string) (*store.Installed, error) {
+func (a *app) InstallPresence(ctx context.Context, id string) (*store.Installed, error) {
 	a.log.Enter(id)
 	defer a.log.Leave()
 	a.store.SetCatalogURL(a.cfg.Get().CatalogURL)
 	cat, err := a.store.FetchCatalog(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("load store catalog: %w", err)
+		return nil, fmt.Errorf("load presence catalog: %w", err)
 	}
-	item, ok := cat.FindExtension(id)
+	item, ok := cat.FindPresence(id)
 	if !ok {
-		return nil, fmt.Errorf("extension %q is not in the catalog", id)
+		return nil, fmt.Errorf("presence %q is not in the catalog", id)
 	}
-	return a.xmgr.InstallExtension(ctx, cat, item)
+	return a.xmgr.InstallPresence(ctx, cat, item)
 }
 
-func (a *app) RemoveExtension(id string) error {
+func (a *app) RemovePresence(id string) error {
 	a.log.Enter(id)
 	defer a.log.Leave()
-	if err := a.xmgr.RemoveExtension(id); err != nil {
+	if err := a.xmgr.RemovePresence(id); err != nil {
 		return err
 	}
-	// A removed extension can no longer drive the presence.
+	// A removed presence can no longer drive the activity.
 	a.mu.Lock()
 	active := a.activePresence
 	a.mu.Unlock()
 	if active == id {
-		a.clearDiscord("extension removed")
+		a.clearDiscord("presence removed")
 	}
 	return nil
-}
-
-func (a *app) OpenExtensionFolder(id string) error {
-	a.log.Enter(id)
-	defer a.log.Leave()
-	folder, err := a.xmgr.Folder(id)
-	if err != nil {
-		return err
-	}
-	return win32.OpenURL(folder)
 }
 
 func (a *app) clearDiscord(reason string) {
@@ -494,6 +488,9 @@ func (a *app) SetPresenceEnabled(id string, enabled bool) error {
 	})
 	if err == nil {
 		a.engine.SetDisabled(a.cfg.Get().DisabledPresences)
+		// Rewrite the extension's index (only enabled presences stay
+		// registered) and let it know something changed.
+		a.xmgr.PresenceToggled()
 		// Disabling the presence that is currently on Discord must also clear
 		// it there — otherwise a stale activity would linger forever.
 		if !enabled {

@@ -1,0 +1,24 @@
+{
+  "id": "miruro",
+  "name": "Miruro",
+  "version": "1.0.0",
+  "description": "Miruro anime and episode presence",
+  "match": {
+    "plugin": "miruro",
+    "hosts": [
+      "miruro.com",
+      "miruro.tv",
+      "miruro.cx",
+      "miruro.online",
+      "miruro.to",
+      "miruro.bz"
+    ]
+  },
+  "defaults": {
+    "details": "Browsing Miruro",
+    "large_image_key": "https://cdn.jsdelivr.net/gh/TheBlissless/tadaima@main/presences/miruro/icon128.png",
+    "large_image_text": "Miruro",
+    "small_image_key": "https://cdn.jsdelivr.net/gh/TheBlissless/tadaima@main/presences/miruro/icon128.png",
+    "small_image_text": "Miruro"
+  }
+}

@@ -34,6 +34,7 @@ button.danger:hover{background:rgba(242,63,67,.2);border-color:rgba(242,63,67,.4
 code{background:var(--panel2);padding:2px 6px;border-radius:4px;font-size:12px;color:#c9cdfb;word-break:break-all}
 .badge{display:inline-block;font-size:10px;text-transform:uppercase;letter-spacing:.05em;padding:1px 7px;border-radius:99px;background:rgba(88,101,242,.18);color:#a5adf9;margin-left:6px;vertical-align:1px}
 .badge.ok{background:rgba(35,165,90,.18);color:#7ee0a3}
+.badge.warn{background:rgba(240,173,78,.15);color:#f0ad4e}
 .help{background:rgba(88,101,242,.08);border:1px solid rgba(88,101,242,.25);border-radius:8px;padding:10px 12px;margin-top:10px;font-size:12.5px;color:#c9cdfb}
 .help ol{margin:6px 0 2px;padding-left:20px} .help li{margin:3px 0}
 .help .actions{margin-top:8px}
@@ -58,9 +59,16 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px}
 </section>
 
 <section>
-  <h2>Extensions &amp; Presences</h2>
-  <div class="list" id="extensions"></div>
-  <div class="msg" id="extMsg"></div>
+  <h2>Browser Extension</h2>
+  <div class="row" id="extensionRow"><div><b>Tadaima extension</b><small id="extensionInfo">Checking…</small></div><div class="actions" id="extensionActions"></div></div>
+  <div class="msg" id="extensionMsg"></div>
+  <div class="help" id="extensionHelp" style="display:none"></div>
+</section>
+
+<section>
+  <h2>Presences</h2>
+  <div class="list" id="presences"></div>
+  <div class="msg" id="presMsg"></div>
 </section>
 
 <section>
@@ -70,7 +78,6 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px}
     <span class="msg" id="storeMsg" style="margin-top:0"></span>
   </div>
   <div class="list" id="catalog" style="margin-top:12px"></div>
-  <div class="help" id="installHelp" style="display:none"></div>
 </section>
 
 <section>
@@ -82,7 +89,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px}
 </main>
 <script>
 const $ = id => document.getElementById(id);
-let state = null, catalog = null;
+let state = null, catalog = null, setupFolder = '';
 
 async function api(path, data) {
   const r = await fetch(path, data === undefined ? {} : {
@@ -108,143 +115,181 @@ async function refresh() {
       : 'Enabled · checks GitHub Releases';
     $('logPath').textContent = state.log_path || '—';
     $('installUpdateBtn').disabled = !u.update_available;
-    renderExtensions();
+    renderExtension();
+    renderPresences();
+    renderCatalog();
   } catch (e) { $('activity').textContent = 'Bridge unavailable: ' + e; }
 }
-function extById(id) {
-  return (state && state.extensions ? state.extensions : []).find(e => e.id === id) || null;
+
+/* ── Browser extension (one universal extension, presences are files) ── */
+function renderExtension() {
+  const ext = state.extension || {};
+  const b = ext.browser || {};
+  const actions = $('extensionActions'); actions.innerHTML = '';
+  if (!ext.setup) {
+    $('extensionInfo').innerHTML = 'Not set up yet — one small download, then load it into your browser once.';
+    const btn = document.createElement('button');
+    btn.className = 'primary'; btn.textContent = 'Set up browser extension';
+    btn.onclick = setupExtension;
+    actions.appendChild(btn);
+    return;
+  }
+  const badges =
+    (b.loaded ? '<span class="badge ok">connected in browser</span>' : '<span class="badge warn">waiting for browser</span>');
+  $('extensionInfo').innerHTML =
+    '<b style="font-size:13px">Tadaima ' + (b.version ? 'v' + esc(b.version) : '') + '</b>' + badges +
+    '<small><code>' + esc(ext.folder || '') + '</code></small>';
+  const open = document.createElement('button');
+  open.textContent = 'Open folder';
+  open.onclick = () => api('/api/extension/folder').then(r => { if (!r.ok) $('extensionMsg').textContent = r.error || 'Could not open folder'; });
+  actions.appendChild(open);
+  if (!b.loaded) {
+    const chromeBtn = document.createElement('button');
+    chromeBtn.textContent = 'Open chrome://extensions';
+    chromeBtn.title = 'Needs the Tadaima extension already loaded in this browser';
+    chromeBtn.disabled = !extensionId();
+    chromeBtn.onclick = openChromeExtensions;
+    actions.appendChild(chromeBtn);
+  }
 }
-function renderExtensions() {
-  const el = $('extensions'); el.innerHTML = '';
-  const list = (state && state.extensions) || [];
+async function setupExtension() {
+  $('extensionMsg').textContent = 'Downloading the Tadaima browser extension…';
+  try {
+    const r = await api('/api/extension/setup');
+    if (!r.ok) { $('extensionMsg').textContent = r.error || 'Setup failed'; return; }
+    setupFolder = r.folder || '';
+    $('extensionMsg').textContent = 'Extension downloaded to your Tadaima folder.';
+    showExtensionHelp();
+    await refresh();
+  } catch (e) { $('extensionMsg').textContent = 'Setup failed: ' + e; }
+}
+function showExtensionHelp() {
+  const ext = (state && state.extension) || {};
+  const folder = setupFolder || ext.folder || '';
+  const h = $('extensionHelp'); h.style.display = 'block';
+  h.innerHTML =
+    '<b>Load the extension once — this is the only manual step.</b>' +
+    '<ol>' +
+    '<li>Open <code>chrome://extensions</code> (button below or type it in the address bar) and turn on <b>Developer mode</b>.</li>' +
+    '<li>Click <b>Load unpacked</b>.</li>' +
+    '<li>Pick this folder: <code>' + esc(folder) + '</code></li>' +
+    '</ol>' +
+    '<div style="margin-top:6px;color:var(--muted)">Firefox: <code>about:debugging</code> → This Firefox → <b>Load Temporary Add-on…</b> → pick <code>manifest.json</code> in the same folder.</div>' +
+    '<div class="actions">' +
+    '<button class="primary" id="openChromeExtBtn">Open chrome://extensions</button>' +
+    '<button id="openExtFolderBtn">Open folder</button>' +
+    '<button id="copyFolderBtn">Copy folder path</button>' +
+    '</div>' +
+    '<div class="msg" style="margin-top:6px;color:var(--muted)">After that, presences you install below activate automatically — no per-site extensions, ever.</div>';
+  $('openExtFolderBtn').onclick = () => api('/api/extension/folder');
+  $('copyFolderBtn').onclick = () => navigator.clipboard && navigator.clipboard.writeText(folder);
+  $('openChromeExtBtn').onclick = openChromeExtensions;
+  updateChromeExtButton();
+}
+// chrome:// pages cannot be opened by a regular web page — ask the loaded
+// Tadaima extension to open it for us via externally_connectable.
+function extensionId() {
+  const ext = (state && state.extension) || {};
+  return (ext.browser && ext.browser.loaded && ext.browser.extension_id) || '';
+}
+// Tell the loaded extension to re-read presences/index.json right away
+// (the 1-minute alarm is the fallback, this makes installs instant).
+function pushRefresh() {
+  const id = extensionId();
+  if (!id || typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage) return;
+  try {
+    chrome.runtime.sendMessage(id, {type: 'TADAIMA_REFRESH'}, () => { void chrome.runtime.lastError; });
+  } catch (_) {}
+}
+function openChromeExtensions() {
+  const id = extensionId();
+  if (!id || typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage) return;
+  try {
+    chrome.runtime.sendMessage(id, {type: 'TADAIMA_OPEN_EXTENSIONS'}, () => { void chrome.runtime.lastError; });
+  } catch (_) {}
+}
+function updateChromeExtButton() {
+  const btn = $('openChromeExtBtn');
+  if (!btn) return;
+  btn.disabled = !extensionId();
+  btn.title = btn.disabled ? 'Needs the Tadaima extension already loaded in this browser' : '';
+}
+
+/* ── Installed presences ── */
+function presById(id) {
+  return ((state && state.presences) || []).find(p => p.id === id) || null;
+}
+function renderPresences() {
+  const el = $('presences'); el.innerHTML = '';
+  const list = (state && state.presences) || [];
   if (!list.length) {
-    el.innerHTML = '<div class="empty">Nothing installed yet — open the Store below.</div>';
+    el.innerHTML = '<div class="empty">Nothing installed yet — pick a presence from the Store below.</div>';
     return;
   }
   for (const p of list) {
     const c = document.createElement('div'); c.className = 'card';
     const info = document.createElement('div');
-    const badges =
-      (p.store_installed ? '<span class="badge">store</span>' : '') +
-      (p.browser && p.browser.loaded ? '<span class="badge ok">loaded in browser</span>' : '');
-    info.innerHTML = '<b>' + esc(p.name) + badges + '</b>' +
+    info.innerHTML = '<b>' + esc(p.name) + '</b>' +
       '<small>' + esc(p.id) + ' · v' + esc(p.version) +
-      (p.hosts && p.hosts.length ? ' · ' + esc(p.hosts.join(', ')) : '') + '</small>' +
-      (p.store_installed && p.folder ? '<small style="margin-top:2px"><code>' + esc(p.folder) + '</code></small>' : '');
+      (p.hosts && p.hosts.length ? ' · ' + esc(p.hosts.join(', ')) : '') + '</small>';
     const act = document.createElement('div'); act.className = 'actions';
     const toggle = document.createElement('button');
     toggle.className = 'switch' + (p.enabled ? ' on' : '');
     toggle.title = p.enabled ? 'Disable presence' : 'Enable presence';
-    toggle.onclick = () => api('/api/extensions/toggle', {id: p.id, enabled: !p.enabled}).then(r => {
-      if (!r.ok) { $('extMsg').textContent = r.error || 'Toggle failed'; }
-      refresh();
+    toggle.onclick = () => api('/api/presences/toggle', {id: p.id, enabled: !p.enabled}).then(r => {
+      if (!r.ok) { $('presMsg').textContent = r.error || 'Toggle failed'; }
+      refresh(); pushRefresh();
     });
     act.appendChild(toggle);
-    if (p.store_installed) {
-      const folder = document.createElement('button');
-      folder.textContent = 'Open folder';
-      folder.onclick = () => api('/api/extensions/open', {id: p.id}).then(r => {
-        if (!r.ok) $('extMsg').textContent = r.error || 'Could not open folder';
+    const del = document.createElement('button');
+    del.textContent = 'Remove'; del.className = 'danger';
+    del.onclick = () => {
+      if (!confirm('Remove ' + p.name + '?')) return;
+      api('/api/presences/remove', {id: p.id}).then(r => {
+        $('presMsg').textContent = r.ok ? 'Removed ' + p.name + '. The browser extension unloads it automatically.' : (r.error || 'Remove failed');
+        refresh(); pushRefresh();
       });
-      act.appendChild(folder);
-      const del = document.createElement('button');
-      del.textContent = 'Remove'; del.className = 'danger';
-      del.onclick = () => {
-        if (!confirm('Remove ' + p.name + '? Its local folder is deleted and the browser extension removes itself on its next check.')) return;
-        api('/api/extensions/remove', {id: p.id}).then(r => {
-          $('extMsg').textContent = r.ok ? 'Removed ' + p.name + ' — the browser extension will uninstall itself shortly.' : (r.error || 'Remove failed');
-          refresh();
-        });
-      };
-      act.appendChild(del);
-    }
+    };
+    act.appendChild(del);
     c.append(info, act); el.appendChild(c);
   }
 }
 function renderCatalog() {
   const el = $('catalog'); el.innerHTML = '';
   if (!catalog) return;
-  const items = catalog.extensions || [];
-  if (!items.length) { el.innerHTML = '<div class="empty">The catalog has no extensions yet.</div>'; return; }
+  const items = (catalog && catalog.presences) || [];
+  if (!items.length) { el.innerHTML = '<div class="empty">The catalog has no presences yet.</div>'; return; }
   for (const item of items) {
-    const inst = extById(item.id);
+    const inst = presById(item.id);
     const c = document.createElement('div'); c.className = 'card';
     const info = document.createElement('div');
-    const firefox = item.firefox && item.firefox.addon_id;
-    info.innerHTML = '<b>' + esc(item.name) + (firefox ? '<span class="badge">Firefox · silent install</span>' : '') + '</b>' +
+    info.innerHTML = '<b>' + esc(item.name) + '</b>' +
       '<small>' + esc(item.description || item.id) + '</small>' +
       '<small>v' + esc(item.version) + (item.hosts && item.hosts.length ? ' · ' + esc(item.hosts.join(', ')) : '') + '</small>';
     const act = document.createElement('div'); act.className = 'actions';
     const b = document.createElement('button');
-    if (!inst || !inst.store_installed) {
+    if (!inst) {
       b.className = 'primary'; b.textContent = 'Install';
-      b.onclick = () => installExtension(item);
+      b.onclick = () => installPresence(item);
     } else if (inst.version && inst.version !== item.version) {
       b.className = 'primary'; b.textContent = 'Update to v' + item.version;
-      b.onclick = () => installExtension(item);
+      b.onclick = () => installPresence(item);
     } else {
       b.textContent = 'Installed ✓'; b.disabled = true;
     }
     act.appendChild(b); c.append(info, act); el.appendChild(c);
   }
 }
-async function installExtension(item) {
-  $('storeMsg').textContent = 'Downloading ' + item.name + '…';
+async function installPresence(item) {
+  $('storeMsg').textContent = 'Installing ' + item.name + '…';
   try {
-    const r = await api('/api/store/extension/install', {id: item.id});
+    const r = await api('/api/presences/install', {id: item.id});
     if (!r.ok) { $('storeMsg').textContent = r.error || 'Install failed'; return; }
-    const ext = r.extension || {};
-    $('storeMsg').textContent = item.name + ' v' + (ext.version || item.version) + ' downloaded.';
-    showInstallHelp(ext.folder || '', item);
-    await refresh(); renderCatalog();
+    const p = r.presence || {};
+    $('storeMsg').textContent = item.name + ' v' + (p.version || item.version) +
+      ' installed — it activates in your browser automatically.';
+    await refresh(); renderCatalog(); pushRefresh();
   } catch (e) { $('storeMsg').textContent = 'Install failed: ' + e; }
-}
-function showInstallHelp(folder, item) {
-  const h = $('installHelp'); h.style.display = 'block';
-  const firefox = item.firefox && item.firefox.addon_id;
-  h.innerHTML =
-    (firefox
-      ? '<div style="margin-bottom:8px"><b>Firefox:</b> ' + esc(item.name) +
-        ' installs itself the next time Firefox starts — and updates itself there too. Nothing to do.</div>'
-      : '') +
-    '<b>Load ' + esc(item.name) + ' in Chrome</b> — Chrome only allows unpacked extensions to be loaded by hand:' +
-    '<ol>' +
-    '<li>Open <code>chrome://extensions</code> (button below or type it in the address bar) and turn on <b>Developer mode</b>.</li>' +
-    '<li>Click <b>Load unpacked</b>.</li>' +
-    '<li>Pick this folder: <code>' + esc(folder) + '</code></li>' +
-    '</ol>' +
-    '<div class="actions">' +
-    '<button class="primary" id="openChromeExtBtn">Open chrome://extensions</button>' +
-    '<button id="openExtFolderBtn">Open folder</button>' +
-    '<button id="copyFolderBtn">Copy folder path</button>' +
-    '</div>' +
-    '<div class="msg" style="margin-top:6px;color:var(--muted)">After updating an extension from the store, press its ⟳ refresh icon on chrome://extensions once.</div>';
-  $('openExtFolderBtn').onclick = () => api('/api/extensions/open', {id: item.id});
-  $('copyFolderBtn').onclick = () => navigator.clipboard && navigator.clipboard.writeText(folder);
-  $('openChromeExtBtn').onclick = openChromeExtensions;
-  updateChromeExtButton();
-}
-// chrome:// pages cannot be opened by a regular web page — ask a loaded
-// Tadaima extension to open it for us via externally_connectable.
-function loadedExtensionIds() {
-  return ((state && state.extensions) || [])
-    .filter(e => e.browser && e.browser.loaded && e.browser.extension_id)
-    .map(e => e.browser.extension_id);
-}
-function openChromeExtensions() {
-  if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage) return;
-  for (const id of loadedExtensionIds()) {
-    try {
-      chrome.runtime.sendMessage(id, {type: 'TADAIMA_OPEN_EXTENSIONS'}, () => { void chrome.runtime.lastError; });
-    } catch (_) {}
-  }
-}
-function updateChromeExtButton() {
-  const btn = $('openChromeExtBtn');
-  if (!btn) return;
-  const ok = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage && loadedExtensionIds().length > 0;
-  btn.disabled = !ok;
-  btn.title = ok ? '' : 'Needs any Tadaima extension already loaded in this browser';
 }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 $('enabledBtn').onclick = () => api('/api/toggle', {key:'enabled', value:!state.enabled}).then(()=>refresh());

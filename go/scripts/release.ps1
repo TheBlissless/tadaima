@@ -46,7 +46,7 @@ catch {
   $body = @{
     tag_name         = $tag
     name             = "Tadaima v$Version (Go)"
-    body             = "Per-user, no-admin Go Rich Presence host for Windows.`n`nAssets:`n- ``tadaima-go-setup.exe``: per-user installer`n- ``tadaima.exe``: standalone tray host`n- ``tadaima-go-windows-amd64.zip``: portable package / auto-updater archive`n`nBrowser extensions (Miruro, Re:ANIME, ...) are installed from the dashboard's built-in store."
+    body             = "Per-user, no-admin Go Rich Presence host for Windows.`n`nAssets:`n- ``tadaima-go-setup.exe``: per-user installer`n- ``tadaima.exe``: standalone tray host`n- ``tadaima-go-windows-amd64.zip``: portable package / auto-updater archive`n`nOne small browser extension (installed once via the dashboard) turns every site presence from the built-in store on automatically — no per-site extensions, no store fees."
     draft            = [bool]$Draft
     prerelease       = [bool]$Prerelease
     generate_release_notes = $false

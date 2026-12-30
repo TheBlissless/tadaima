@@ -1,0 +1,41 @@
+{
+  "version": 3,
+  "raw_base": "https://raw.githubusercontent.com/TheBlissless/tadaima/main",
+  "extension": {
+    "path": "extension",
+    "version": "1.0.0"
+  },
+  "presences": [
+    {
+      "id": "miruro",
+      "name": "Miruro",
+      "version": "1.0.0",
+      "description": "Watch-page presence with episode, cover and playback timestamps, plus anime details, search and browsing screens.",
+      "hosts": [
+        "miruro.com",
+        "miruro.tv",
+        "miruro.cx",
+        "miruro.online",
+        "miruro.to",
+        "miruro.bz"
+      ],
+      "path": "presences/miruro",
+      "source_url": "https://github.com/TheBlissless/tadaima"
+    },
+    {
+      "id": "reanime",
+      "name": "Re:ANIME",
+      "version": "1.0.0",
+      "description": "Watch-page presence with episode, cover and playback timestamps, plus anime details, search and browsing screens.",
+      "hosts": [
+        "reanime.cz",
+        "reanime.bz",
+        "reanime.wtf",
+        "reanime.to",
+        "reindex.to"
+      ],
+      "path": "presences/reanime",
+      "source_url": "https://github.com/TheBlissless/tadaima"
+    }
+  ]
+}

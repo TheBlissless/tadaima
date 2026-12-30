@@ -1,0 +1,23 @@
+{
+  "id": "reanime",
+  "name": "Re:ANIME",
+  "version": "1.0.0",
+  "description": "Re:ANIME anime and episode presence",
+  "match": {
+    "plugin": "reanime",
+    "hosts": [
+      "reanime.cz",
+      "reanime.bz",
+      "reanime.wtf",
+      "reanime.to",
+      "reindex.to"
+    ]
+  },
+  "defaults": {
+    "details": "Browsing Re:ANIME",
+    "large_image_key": "https://cdn.jsdelivr.net/gh/TheBlissless/tadaima@main/presences/reanime/icon128.png",
+    "large_image_text": "Re:ANIME",
+    "small_image_key": "https://cdn.jsdelivr.net/gh/TheBlissless/tadaima@main/presences/reanime/icon128.png",
+    "small_image_text": "Re:ANIME"
+  }
+}

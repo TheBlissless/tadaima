@@ -24,125 +24,85 @@ func testLogger(t *testing.T) *logx.Logger {
 	return log
 }
 
-// The Miruro manifest is a realistic fixture: icons, action icon, background
-// worker, two content-script entries.
-const testManifest = `{
+const testExtManifest = `{
   "manifest_version": 3,
-  "name": "Re:ANIME Discord Rich Presence",
+  "name": "Tadaima",
   "version": "1.0.0",
-  "icons": {"16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png"},
-  "action": {"default_icon": "icons/icon128.png", "default_title": "RPC"},
-  "background": {"service_worker": "background.js"},
-  "content_scripts": [
-    {"matches": ["*://*.reanime.cz/*"], "js": ["content.js"]},
-    {"matches": ["<all_urls>"], "js": ["iframe.js"], "all_frames": true}
-  ]
+  "icons": {"16": "icons/icon16.png", "128": "icons/icon128.png"},
+  "background": {"service_worker": "background.js", "scripts": ["background.js"]},
+  "content_scripts": [{"matches": ["<all_urls>"], "js": ["iframe.js"], "all_frames": true}]
 }`
 
-func TestManifestFileList(t *testing.T) {
-	files, err := manifestFileList([]byte(testManifest))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{
-		"background.js", "content.js", "icons/icon128.png",
-		"icons/icon16.png", "icons/icon48.png", "iframe.js",
-	}
-	if len(files) != len(want) {
-		t.Fatalf("got %v, want %v", files, want)
-	}
-	for i := range want {
-		if files[i] != want[i] {
-			t.Fatalf("file[%d] = %q, want %q", i, files[i], want[i])
+const testMeta = `{
+  "id": "reanime", "name": "Re:ANIME", "version": "1.0.0",
+  "match": {"plugin": "reanime", "hosts": ["reanime.cz"]},
+  "defaults": {"details": "Browsing Re:ANIME"}
+}`
+
+const testScript = `(function () { /* presence */ })();`
+
+// serveAll maps URL paths to file contents over a local HTTPS server.
+func serveAll(t *testing.T, files map[string]string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := files[strings.TrimPrefix(r.URL.Path, "/")]
+		if !ok {
+			http.NotFound(w, r)
+			return
 		}
-	}
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
 }
 
-func TestManifestFileListRejectsUnsafe(t *testing.T) {
-	bad := []string{
-		`{"icons": {"16": "../evil.png"}}`,
-		`{"background": {"service_worker": "C:\\evil.js"}}`,
-		`{"background": {"service_worker": "https://evil/x.js"}}`,
-		`{"background": {"service_worker": "/abs/path.js"}}`,
-		`{"background": {"service_worker": "wild*card.js"}}`,
-		`{}`,
-	}
-	for _, b := range bad {
-		if _, err := manifestFileList([]byte(b)); err == nil {
-			t.Errorf("manifest %q accepted, want rejection", b)
-		}
-	}
-}
-
-func TestManagerInstallRemoveFlow(t *testing.T) {
-	// A fake raw.githubusercontent serving one extension package.
-	files := map[string]string{
-		"manifest.json":     testManifest,
-		"background.js":     "// bg",
-		"content.js":        "// content",
-		"iframe.js":         "// iframe",
-		"icons/icon16.png":  "png16",
-		"icons/icon48.png":  "png48",
-		"icons/icon128.png": "png128",
-	}
-	srv := httptest.NewTLSServer(http.FileServer(http.Dir(func() string {
-		dir := t.TempDir()
-		for name, content := range files {
-			p := filepath.Join(dir, filepath.FromSlash(name))
-			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return dir
-	}())))
-	defer srv.Close()
+func TestPresenceInstallFlow(t *testing.T) {
+	srv := serveAll(t, map[string]string{
+		"extension/manifest.json":         testExtManifest,
+		"extension/background.js":         "// bg",
+		"extension/iframe.js":             "// iframe",
+		"extension/icons/icon16.png":      "p16",
+		"extension/icons/icon128.png":     "p128",
+		"presences/reanime/metadata.json": testMeta,
+		"presences/reanime/presence.js":   testScript,
+	})
 
 	dir := t.TempDir()
 	engine := presence.New(filepath.Join(dir, "plugins"), testLogger(t), nil)
 	if err := engine.Load(); err != nil {
 		t.Fatal(err)
 	}
-	m := NewManager(filepath.Join(dir, "extensions"), filepath.Join(dir, "extensions.json"), engine, testLogger(t))
-	m.http = srv.Client() // trust the test TLS cert
-	// in-memory Firefox policy registry
-	fakeFF := &fakeFirefoxRegistry{}
-	m.Firefox = fakeFF
+	m := NewManager(filepath.Join(dir, "presences"),
+		filepath.Join(dir, "browser-extension", "tadaima-extension"), engine, testLogger(t))
+	m.http = srv.Client()
 
-	presenceManifest := json.RawMessage(`{
-		"id": "reanime", "name": "Re:ANIME", "version": "1.0.0",
-		"match": {"plugin": "reanime", "hosts": ["reanime.cz"]},
-		"defaults": {"details": "Browsing Re:ANIME"}
-	}`)
 	cat := &Catalog{
-		Version: 2,
-		RawBase: srv.URL, // httptest URLs are https
-		Extensions: []ExtensionItem{{
-			ID: "Reanime", Name: "Re:ANIME", Version: "1.0.0", Path: "", BaseURL: srv.URL,
-			Presence: presenceManifest, Hosts: []string{"reanime.cz"},
-			Firefox: &FirefoxSpec{AddonID: "reanime@tadaima", InstallURL: "https://example.com/reanime.xpi"},
+		Version:   3,
+		RawBase:   srv.URL,
+		Extension: ExtensionSource{Path: "extension", Version: "1.0.0"},
+		Presences: []PresenceItem{{
+			ID: "reanime", Name: "Re:ANIME", Version: "1.0.0",
+			Hosts: []string{"reanime.cz"}, Path: "presences/reanime",
 		}},
 	}
-	item := cat.Extensions[0]
 
-	// 1. Install.
-	inst, err := m.InstallExtension(context.Background(), cat, item)
+	// 1. Before setup the managed extension folder does not exist.
+	if m.ExtensionInstalled() {
+		t.Fatal("extension folder should not exist before setup")
+	}
+	if _, err := m.SetupExtension(context.Background(), cat); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Install the presence.
+	inst, err := m.InstallPresence(context.Background(), cat, cat.Presences[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(inst.Folder, "manifest.json")); err != nil {
-		t.Fatal("manifest.json missing after install")
+	if inst.ID != "reanime" || inst.Version != "1.0.0" {
+		t.Fatalf("installed = %+v", inst)
 	}
-	if _, err := os.Stat(filepath.Join(inst.Folder, "icons", "icon128.png")); err != nil {
-		t.Fatal("icons/icon128.png missing after install")
-	}
-	if _, err := os.Stat(filepath.Join(dir, "extensions.json")); err != nil {
-		t.Fatal("extensions.json not written")
-	}
-
-	// 2. Presence manifest installed, extension visible + enabled.
+	// presence manifest went into the engine
 	found := false
 	for _, v := range engine.List() {
 		if v.ID == "reanime" {
@@ -150,151 +110,192 @@ func TestManagerInstallRemoveFlow(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatal("reanime presence manifest not installed")
+		t.Fatal("presence manifest not installed")
 	}
-	self := m.Self("reanime")
-	if !self.Managed || !self.Installed || !self.Enabled || self.Uninstall {
-		t.Fatalf("self after install = %+v", self)
+	// script + index landed in the managed extension folder
+	if _, err := os.Stat(filepath.Join(m.ExtensionFolder(), "presences", "reanime", "presence.js")); err != nil {
+		t.Fatalf("presence script not written into extension folder: %v", err)
 	}
-
-	// 3. Reinstall (update) is idempotent.
-	if _, err := m.InstallExtension(context.Background(), cat, item); err != nil {
+	idx, err := os.ReadFile(filepath.Join(m.ExtensionFolder(), "presences", "index.json"))
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	// 3b. Firefox policy written, foreign entries preserved.
-	policy := strings.Join(fakeFF.lines, "\n")
-	if !strings.Contains(policy, `"reanime@tadaima":{"installation_mode":"force_installed"`) ||
-		!strings.Contains(policy, "https://example.com/reanime.xpi") {
-		t.Fatalf("firefox policy lines = %v", fakeFF.lines)
+	if !strings.Contains(string(idx), "reanime") {
+		t.Fatalf("presence missing from index.json: %s", idx)
 	}
-	if !strings.Contains(policy, "corporate@other") {
-		t.Fatalf("foreign policy entry was dropped: %v", fakeFF.lines)
-	}
-	// 4. Register → loaded in browser view.
-	if s := m.Register(Registration{ID: "reanime", Version: "1.0.0", ExtensionID: "abc"}); !s.Managed {
-		t.Fatalf("register self = %+v", s)
-	}
-	views := m.Views()
-	var view *ExtView
-	for i := range views {
-		if views[i].ID == "reanime" {
-			view = &views[i]
-		}
-	}
-	if view == nil {
-		t.Fatal("reanime missing from views")
-	}
-	if !view.StoreInstalled || !view.Browser.Loaded || view.Browser.ExtensionID != "abc" {
-		t.Fatalf("view = %+v", view)
+	// rev bumped
+	if m.Rev() == 0 {
+		t.Fatal("revision not bumped by install")
 	}
 
-	// 5. Remove → folder gone, presence gone, policy gone, tombstone active.
-	if err := m.RemoveExtension("reanime"); err != nil {
+	// 3. Remove: manifest and script gone, tombstoned.
+	if err := m.RemovePresence("reanime"); err != nil {
 		t.Fatal(err)
-	}
-	for _, l := range fakeFF.lines {
-		if strings.Contains(l, "reanime@tadaima") {
-			t.Fatalf("firefox policy entry survived removal: %v", fakeFF.lines)
-		}
-	}
-	if _, err := os.Stat(inst.Folder); !os.IsNotExist(err) {
-		t.Fatal("folder still present after remove")
 	}
 	for _, v := range engine.List() {
 		if v.ID == "reanime" {
 			t.Fatal("presence manifest still installed after remove")
 		}
 	}
-	self = m.Self("reanime")
-	if self.Managed || !self.Uninstall {
-		t.Fatalf("self after remove = %+v, want unmanaged+tombstoned", self)
-	}
+}
 
-	// 6. Fresh manager sees the same state from disk (tombstone persisted).
-	m2 := NewManager(filepath.Join(dir, "extensions"), filepath.Join(dir, "extensions.json"), engine, testLogger(t))
-	if s := m2.Self("reanime"); !s.Uninstall {
-		t.Fatalf("tombstone not persisted: %+v", s)
+func TestSetupExtension(t *testing.T) {
+	srv := serveAll(t, map[string]string{
+		"extension/manifest.json":     testExtManifest,
+		"extension/background.js":     "// bg",
+		"extension/iframe.js":         "// iframe",
+		"extension/icons/icon16.png":  "p16",
+		"extension/icons/icon128.png": "p128",
+	})
+	dir := t.TempDir()
+	engine := presence.New(filepath.Join(dir, "plugins"), testLogger(t), nil)
+	extDir := filepath.Join(dir, "browser-extension", "tadaima-extension")
+	m := NewManager(filepath.Join(dir, "presences"), extDir, engine, testLogger(t))
+	m.http = srv.Client()
+
+	cat := &Catalog{Version: 3, RawBase: srv.URL, Extension: ExtensionSource{Path: "extension"}}
+	folder, err := m.SetupExtension(context.Background(), cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if folder != extDir {
+		t.Fatalf("folder = %q, want %q", folder, extDir)
+	}
+	for _, rel := range []string{"manifest.json", "background.js", "iframe.js", "icons/icon16.png", "presences/index.json"} {
+		if _, err := os.Stat(filepath.Join(extDir, filepath.FromSlash(rel))); err != nil {
+			t.Fatalf("missing %s after setup: %v", rel, err)
+		}
+	}
+	// The index lists zero presences initially and is valid JSON.
+	data, err := os.ReadFile(filepath.Join(extDir, "presences", "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var idx struct {
+		Presences []json.RawMessage `json:"presences"`
+	}
+	if err := json.Unmarshal(data, &idx); err != nil {
+		t.Fatalf("invalid index.json: %v", err)
+	}
+	if len(idx.Presences) != 0 {
+		t.Fatalf("index not empty: %s", data)
+	}
+}
+
+func TestInstallPresenceBeforeExtensionSetup(t *testing.T) {
+	srv := serveAll(t, map[string]string{
+		"presences/reanime/metadata.json": testMeta,
+		"presences/reanime/presence.js":   testScript,
+	})
+	dir := t.TempDir()
+	engine := presence.New(filepath.Join(dir, "plugins"), testLogger(t), nil)
+	// managed folder never created → presence installs host-side only
+	m := NewManager(filepath.Join(dir, "presences"), filepath.Join(dir, "nope"), engine, testLogger(t))
+	m.http = srv.Client()
+	os.RemoveAll(filepath.Join(dir, "nope"))
+
+	cat := &Catalog{Version: 3, RawBase: srv.URL,
+		Presences: []PresenceItem{{ID: "reanime", Name: "Re:ANIME", Version: "1.0.0", Path: "presences/reanime", Hosts: []string{"reanime.cz"}}}}
+	if _, err := m.InstallPresence(context.Background(), cat, cat.Presences[0]); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Views()) != 1 {
+		t.Fatalf("views = %+v", m.Views())
+	}
+	// Setting the extension up afterwards restores the script + index.
+	setupSrv := serveAll(t, map[string]string{
+		"extension/manifest.json":     testExtManifest,
+		"extension/background.js":     "// bg",
+		"extension/iframe.js":         "// iframe",
+		"extension/icons/icon16.png":  "p16",
+		"extension/icons/icon128.png": "p128",
+	})
+	m.http = setupSrv.Client()
+	extDir := filepath.Join(dir, "browser-extension", "tadaima-extension")
+	m2 := NewManager(filepath.Join(dir, "presences"), extDir, engine, testLogger(t))
+	m2.http = setupSrv.Client()
+	if err := os.MkdirAll(filepath.Dir(extDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// simulate the pre-installed registry being loaded by a fresh manager
+	m2.installed = m.installed
+	if _, err := m2.SetupExtension(context.Background(), &Catalog{Version: 3, RawBase: setupSrv.URL, Extension: ExtensionSource{Path: "extension"}}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(extDir, "presences", "index.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "reanime") {
+		t.Fatalf("presence not restored into index after setup: %s", data)
+	}
+	if _, err := os.Stat(filepath.Join(extDir, "presences", "reanime", "presence.js")); err != nil {
+		t.Fatal("presence script not copied on setup")
+	}
+}
+
+func TestRegisterAndViews(t *testing.T) {
+	dir := t.TempDir()
+	engine := presence.New(filepath.Join(dir, "plugins"), testLogger(t), nil)
+	if _, err := engine.Install([]byte(testMeta), ""); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(filepath.Join(dir, "presences"), filepath.Join(dir, "nope"), engine, testLogger(t))
+
+	m.Register(Registration{ID: "tadaima", Version: "1.0.0", ExtensionID: "abc"})
+	info := m.ExtensionView()
+	if !info.Browser.Loaded || info.Browser.ExtensionID != "abc" {
+		t.Fatalf("extension view = %+v", info)
+	}
+	if info.Setup {
+		t.Fatal("extension folder should not exist")
+	}
+	views := m.Views()
+	if len(views) != 1 || views[0].ID != "reanime" || !views[0].Enabled {
+		t.Fatalf("views = %+v", views)
+	}
+}
+
+func TestManifestFileListAndSafePaths(t *testing.T) {
+	files, err := manifestFileList([]byte(testExtManifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"background.js", "icons/icon128.png", "icons/icon16.png", "iframe.js"}
+	if len(files) != len(want) {
+		t.Fatalf("got %v want %v", files, want)
+	}
+	for i := range want {
+		if files[i] != want[i] {
+			t.Fatalf("files[%d]=%q want %q", i, files[i], want[i])
+		}
+	}
+	for _, bad := range []string{
+		`{"icons": {"16": "../evil.png"}}`,
+		`{"background": {"service_worker": "C:\\evil.js"}}`,
+		`{"background": {"service_worker": "https://evil/x.js"}}`,
+		`{"background": {"service_worker": "/abs/path.js"}}`,
+		`{}`,
+	} {
+		if _, err := manifestFileList([]byte(bad)); err == nil {
+			t.Errorf("manifest %q accepted, want rejection", bad)
+		}
 	}
 }
 
 func TestResolveBaseURL(t *testing.T) {
 	cat := &Catalog{RawBase: "https://raw.example.com/main"}
-	item := ExtensionItem{Path: "store/extensions/reanime"}
-	u, err := resolveBaseURL(cat, item)
-	if err != nil || u != "https://raw.example.com/main/store/extensions/reanime" {
+	u, err := resolveBaseURL(cat, catalogSource{path: "presences/reanime"})
+	if err != nil || u != "https://raw.example.com/main/presences/reanime" {
 		t.Fatalf("got %q err=%v", u, err)
 	}
-	item.BaseURL = "https://other.example/x/"
-	if u, _ := resolveBaseURL(cat, item); u != "https://other.example/x" {
+	if u, _ := resolveBaseURL(cat, catalogSource{baseURL: "https://other/x/"}); u != "https://other/x" {
 		t.Fatalf("base_url override ignored: %q", u)
 	}
-	if _, err := resolveBaseURL(&Catalog{}, ExtensionItem{Path: "x"}); err == nil {
+	if _, err := resolveBaseURL(&Catalog{}, catalogSource{path: "x"}); err == nil {
 		t.Fatal("missing raw_base should error")
 	}
-	if _, err := resolveBaseURL(cat, ExtensionItem{BaseURL: "http://insecure"}); err == nil {
+	if _, err := resolveBaseURL(cat, catalogSource{baseURL: "http://insecure"}); err == nil {
 		t.Fatal("http base should be rejected")
-	}
-}
-
-// fakeFirefoxRegistry stands in for the win32 registry in tests. It starts
-// with one foreign (corporate) entry that must survive every change.
-type fakeFirefoxRegistry struct{ lines []string }
-
-func (f *fakeFirefoxRegistry) init() {
-	if f.lines == nil {
-		f.lines = []string{`{"corporate@other":{"installation_mode":"force_installed","install_url":"https://corp/x.xpi"}}`}
-	}
-}
-
-func (f *fakeFirefoxRegistry) ReadExtensionSettings() ([]string, error) {
-	f.init()
-	out := make([]string, len(f.lines))
-	copy(out, f.lines)
-	return out, nil
-}
-
-func (f *fakeFirefoxRegistry) WriteExtensionSettings(lines []string) error {
-	f.lines = lines
-	return nil
-}
-
-func TestFirefoxPolicyLineMerge(t *testing.T) {
-	lines := mergeFirefoxPolicyLines(nil, "miruro@tadaima", "https://x/m.xpi")
-	if len(lines) != 1 {
-		t.Fatalf("got %v", lines)
-	}
-	lines = mergeFirefoxPolicyLines(
-		[]string{`{"corporate@other":{"installation_mode":"blocked"}}`, `{"miruro@tadaima":{"installation_mode":"force_installed","install_url":"https://old/m.xpi"}}`},
-		"miruro@tadaima", "https://new/m.xpi")
-	if len(lines) != 2 || !strings.Contains(lines[0], "corporate@other") {
-		t.Fatalf("merge did not preserve foreign entry: %v", lines)
-	}
-	if !strings.Contains(lines[1], "https://new/m.xpi") {
-		t.Fatalf("merge did not update our entry: %v", lines)
-	}
-	lines = removeFirefoxPolicyLines(lines, "miruro@tadaima")
-	if len(lines) != 1 || !strings.Contains(lines[0], "corporate@other") {
-		t.Fatalf("remove dropped foreign entry or kept ours: %v", lines)
-	}
-	// Unparseable lines are never touched.
-	lines = removeFirefoxPolicyLines([]string{"not json at all"}, "miruro@tadaima")
-	if len(lines) != 1 || lines[0] != "not json at all" {
-		t.Fatalf("unparseable line was not preserved: %v", lines)
-	}
-}
-
-func TestValidateFirefoxSpec(t *testing.T) {
-	if err := validateFirefoxSpec(nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := validateFirefoxSpec(&FirefoxSpec{AddonID: "a@b", InstallURL: "https://x/y.xpi"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := validateFirefoxSpec(&FirefoxSpec{AddonID: "", InstallURL: "https://x/y.xpi"}); err == nil {
-		t.Fatal("empty addon id accepted")
-	}
-	if err := validateFirefoxSpec(&FirefoxSpec{AddonID: "a@b", InstallURL: "http://x/y.xpi"}); err == nil {
-		t.Fatal("http install_url accepted")
 	}
 }

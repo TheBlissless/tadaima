@@ -14,19 +14,22 @@ import (
 
 const DefaultClientID = "1577062623277490327"
 const Repo = "TheBlissless/tadaima"
-const DefaultCatalogURL = "https://raw.githubusercontent.com/TheBlissless/tadaima/main/store/catalog.json"
+const DefaultCatalogURL = "https://raw.githubusercontent.com/TheBlissless/tadaima/main/presences/catalog.json"
 
-// LegacyCatalogURL was the v1 store (presence manifests only). Configs
-// pointing there are migrated to the v2 extension store automatically.
-const LegacyCatalogURL = "https://raw.githubusercontent.com/TheBlissless/tadaima/main/presences/catalog.json"
+// LegacyCatalogURLs are the v1 (presence manifests) and v2 (one browser
+// extension per site) store locations. Configs pointing there are migrated
+// to the v3 PreMiD-style presence catalog automatically.
+var LegacyCatalogURLs = []string{
+	"https://raw.githubusercontent.com/TheBlissless/tadaima/main/store/catalog.json",
+}
 
 // Config is the on-disk configuration.
 type Config struct {
-	ClientID         string `json:"client_id"`
-	Enabled          bool   `json:"enabled"`
-	StartWithWindows bool   `json:"start_with_windows"`
-	AutoUpdate       bool   `json:"auto_update"`
-	LogLevel         string `json:"log_level"`
+	ClientID          string   `json:"client_id"`
+	Enabled           bool     `json:"enabled"`
+	StartWithWindows  bool     `json:"start_with_windows"`
+	AutoUpdate        bool     `json:"auto_update"`
+	LogLevel          string   `json:"log_level"`
 	CatalogURL        string   `json:"catalog_url"`
 	BridgePort        int      `json:"bridge_port"`
 	DisabledPresences []string `json:"disabled_presences,omitempty"`
@@ -80,11 +83,15 @@ func Load(path string, log *logx.Logger) (*Store, error) {
 		log.Warn("invalid bridge_port=%d, restoring 3721", cfg.BridgePort)
 		cfg.BridgePort = 3721
 	}
-	if cfg.CatalogURL == "" || cfg.CatalogURL == LegacyCatalogURL {
-		if cfg.CatalogURL == LegacyCatalogURL {
-			log.Info("migrating catalog_url from v1 presences to v2 extension store")
-		}
+	if cfg.CatalogURL == "" {
 		cfg.CatalogURL = DefaultCatalogURL
+	}
+	for _, legacy := range LegacyCatalogURLs {
+		if cfg.CatalogURL == legacy {
+			log.Info("migrating catalog_url from the old store to the v3 presence catalog")
+			cfg.CatalogURL = DefaultCatalogURL
+			break
+		}
 	}
 	if cfg.LogLevel == "" {
 		cfg.LogLevel = "trace"

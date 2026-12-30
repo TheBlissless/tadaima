@@ -51,8 +51,9 @@ try {
   Remove-Item $zipTmp -Recurse -Force
   Write-Host "    zip: $((Get-Item $zipPath).Length) bytes"
 
-  # Browser extensions are not release assets: they are installed through the
-  # dashboard's extension store (store/catalog.json in this repo).
+  # The browser extension and the presence store are not release assets:
+  # the dashboard downloads the universal extension and all presences live
+  # from the repo (presences/catalog.json).
 
   $installer = Join-Path $buildDir "tadaima-go-setup.exe"
   if (-not $SkipInstaller) {
