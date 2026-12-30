@@ -19,6 +19,9 @@ const (
 	FILE_ATTRIBUTE_NORMAL  = 0x80
 	FILE_FLAG_OVERLAPPED   = 0x40000000
 	SW_SHOWNORMAL          = 1
+	WAIT_OBJECT_0          = 0
+	WAIT_ABANDONED         = 0x00000080
+	WAIT_TIMEOUT           = 0x00000102
 	SW_HIDE                = 0
 	HWND_MESSAGE           = ^uintptr(2) // (HWND)-3
 	WM_NULL                = 0x0000
@@ -67,6 +70,7 @@ var (
 
 	procCreateFileW             = kernel32.NewProc("CreateFileW")
 	procCreateMutexW            = kernel32.NewProc("CreateMutexW")
+	procWaitForSingleObject     = kernel32.NewProc("WaitForSingleObject")
 	procGetLastError            = kernel32.NewProc("GetLastError")
 	procGetCurrentProcessId     = kernel32.NewProc("GetCurrentProcessId")
 	procCloseHandle             = kernel32.NewProc("CloseHandle")
@@ -140,16 +144,27 @@ func CurrentProcessID() uint32 {
 	return uint32(r)
 }
 
-// AcquireSingleton creates a per-user named mutex. The second return value is
-// false when another instance already owns the name.
+// AcquireSingleton creates a per-user named mutex. When another instance
+// already owns the name, it briefly waits for that instance to exit instead
+// of giving up right away: the self-updater relaunches the new executable
+// while the old process is still shutting down, and without the wait the
+// fresh instance silently exited — leaving the old one's tray icon behind
+// as a dead ghost. An abandoned mutex (previous owner died) passes
+// ownership to us; a timeout means a genuine second instance is running.
 func AcquireSingleton(name string) (syscall.Handle, bool, error) {
 	h, _, err := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(UTF16(name))))
 	if h == 0 {
 		return 0, false, err
 	}
 	if e, ok := err.(syscall.Errno); ok && e == ERROR_ALREADY_EXISTS {
-		_, _, _ = procCloseHandle.Call(h)
-		return 0, false, nil
+		r, _, _ := procWaitForSingleObject.Call(h, uintptr(10_000))
+		if r != WAIT_OBJECT_0 && r != WAIT_ABANDONED {
+			_, _, _ = procCloseHandle.Call(h)
+			return 0, false, nil
+		}
+		// WAIT_ABANDONED: the previous owner exited while holding the mutex
+		// (self-update handoff) — ownership passed to us, keep running.
+		return syscall.Handle(h), true, nil
 	}
 	return syscall.Handle(h), true, nil
 }

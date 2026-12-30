@@ -57,18 +57,19 @@
     return 'browse';
   }
 
+  // The "text below" line for each browsing section (the title line above
+  // it is always the site name).
   function browseSection(path) {
-    if (path === '/' || path === '' || path === '/home') return 'Homepage';
-    if (path.startsWith('/schedule')) return 'Schedule';
-    if (path.startsWith('/community')) return 'Community';
-    if (path.startsWith('/news')) return 'News';
-    if (path.startsWith('/watch2gether')) return 'Watch2gether';
-    if (path.startsWith('/leaderboard')) return 'Leaderboard';
-    if (path.startsWith('/requests')) return 'Requests';
-    if (path.startsWith('/random')) return 'Random Anime';
-    if (path.startsWith('/profile')) return 'Profile';
-    if (path.startsWith('/support')) return 'Support';
-    if (path.startsWith('/guides') || path.startsWith('/guidelines')) return 'Guides';
+    if (path.startsWith('/schedule')) return 'Browsing anime schedule';
+    if (path.startsWith('/community')) return 'Browsing community';
+    if (path.startsWith('/news')) return 'Browsing news';
+    if (path.startsWith('/watch2gether')) return 'Browsing watch2gether';
+    if (path.startsWith('/leaderboard')) return 'Browsing leaderboard';
+    if (path.startsWith('/requests')) return 'Browsing requests';
+    if (path.startsWith('/random')) return 'Browsing random anime';
+    if (path.startsWith('/profile')) return 'Browsing profile';
+    if (path.startsWith('/support')) return 'Browsing support';
+    if (path.startsWith('/guides') || path.startsWith('/guidelines')) return 'Browsing guides';
     return '';
   }
 
@@ -233,11 +234,17 @@
 
   /* ── Activity building ─────────────────────────────────── */
   //
-  // Every screen is a Watching activity with a single line of text under
-  // the header. Watch pages lead with the anime title; browsing screens
-  // show the site mark as the big image (the details page uses the anime
-  // cover) and no small image — the site mark is only the small corner
-  // image on watch pages.
+  // The Tadaima presence template (all sites):
+  //
+  //   screen          title line    text below              big image      small image
+  //   homepage        site name     Browsing homepage       site icon      —
+  //   schedule        site name     Browsing anime schedule site icon     —
+  //   other sections  site name     Browsing trending, …    site icon      —
+  //   search          site name     Searching "…"           site icon      —
+  //   anime details   anime title   Viewing anime details   anime cover    site icon
+  //   watching        anime title   ep9 (Re:ANIME has no episode titles)   site icon
+  //
+  // Every screen is a Watching activity with those two text lines.
 
   function buildActivity() {
     const kind = getPageKind();
@@ -266,7 +273,7 @@
         largeImageKey: getLargeImageUrl() || REANIME_LOGO,
         largeImageText: animeName || 'Re:ANIME',
         // The anime cover is the large image; the Re:ANIME mark rides along
-        // as the small image in the corner — playback only.
+        // as the small image in the corner.
         smallImageKey: REANIME_LOGO,
         smallImageText: 'Re:ANIME',
         statusDisplayType: 1 // member list shows the anime title
@@ -282,16 +289,19 @@
       return payload;
     }
 
-    /* Anime details page: the anime's cover as the big image */
+    /* Anime details page: anime title + cover, site mark in the corner */
     if (kind === 'info') {
       const animeName = getAnimeTitle(false); // prefers the details page h1
       return {
         clear: false,
         plugin: 'reanime',
         type: 3, // Watching — browsing screens are watching activities too
-        details: 'Browsing Anime Details',
+        details: animeName || 'Re:ANIME',
+        state: 'Viewing anime details',
         largeImageKey: getLargeImageUrl() || REANIME_LOGO,
         largeImageText: animeName || 'Re:ANIME',
+        smallImageKey: REANIME_LOGO,
+        smallImageText: 'Re:ANIME',
         startTimestamp: browseStartedAt
       };
     }
@@ -304,32 +314,36 @@
         clear: false,
         plugin: 'reanime',
         type: 3,
-        details: query ? `Searching "${query}"` : 'Searching Re:ANIME',
+        details: 'Re:ANIME',
+        state: query ? `Searching "${query}"` : 'Searching',
         largeImageKey: REANIME_LOGO,
         largeImageText: 'Re:ANIME',
         startTimestamp: browseStartedAt
       };
     }
 
-    /* Homepage & the rest: the site mark, titled with the site name */
+    /* Homepage */
     if (path === '/' || path === '' || path === '/home') {
       return {
         clear: false,
         plugin: 'reanime',
         type: 3,
         details: 'Re:ANIME',
+        state: 'Browsing homepage',
         largeImageKey: REANIME_LOGO,
         largeImageText: 'Re:ANIME',
         startTimestamp: browseStartedAt
       };
     }
 
-    const section = browseSection(path); // 'Schedule', 'Community', … ('' when unknown)
+    /* Other sections: schedule, community, … */
+    const section = browseSection(path); // 'Browsing anime schedule', 'Browsing community', …
     return {
       clear: false,
       plugin: 'reanime',
       type: 3,
-      details: section ? `Browsing ${section}` : 'Browsing Re:ANIME',
+      details: 'Re:ANIME',
+      state: section || 'Browsing',
       largeImageKey: REANIME_LOGO,
       largeImageText: 'Re:ANIME',
       startTimestamp: browseStartedAt

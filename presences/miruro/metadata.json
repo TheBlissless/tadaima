@@ -1,7 +1,7 @@
 {
   "id": "miruro",
   "name": "Miruro",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Miruro anime and episode presence",
   "match": {
     "plugin": "miruro",
@@ -15,7 +15,7 @@
     ]
   },
   "defaults": {
-    "details": "Browsing Miruro",
+    "details": "Miruro",
     "large_image_key": "https://cdn.jsdelivr.net/gh/TheBlissless/tadaima@main/presences/miruro/icon128.png",
     "large_image_text": "Miruro"
   }

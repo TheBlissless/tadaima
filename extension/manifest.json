@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tadaima",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Discord Rich Presence for the websites you install from the Tadaima dashboard.",
   "icons": {
     "16": "icons/icon16.png",
@@ -22,7 +22,9 @@
     "tabs"
   ],
   "externally_connectable": {
-    "matches": ["http://127.0.0.1/*"]
+    "matches": [
+      "http://127.0.0.1/*"
+    ]
   },
   "host_permissions": [
     "<all_urls>",
@@ -30,8 +32,12 @@
   ],
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["iframe.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "iframe.js"
+      ],
       "all_frames": true,
       "run_at": "document_start"
     }
@@ -41,7 +47,9 @@
       "id": "tadaima@tadaima",
       "strict_min_version": "121.0",
       "data_collection_permissions": {
-        "required": ["none"]
+        "required": [
+          "none"
+        ]
       }
     }
   }

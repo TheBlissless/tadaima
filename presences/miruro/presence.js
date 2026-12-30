@@ -52,14 +52,15 @@
     return 'browse';
   }
 
+  // The "text below" line for each browsing section (the title line above
+  // it is always the site name).
   function browseSection(path) {
-    if (path === '/' || path === '') return 'Homepage';
-    if (path.startsWith('/trending')) return 'Trending';
-    if (path.startsWith('/discover')) return 'Discover';
-    if (path.startsWith('/schedule')) return 'Schedule';
-    if (path.startsWith('/history')) return 'Watch History';
-    if (path.startsWith('/bookmarks')) return 'Bookmarks';
-    if (path.startsWith('/settings')) return 'Settings';
+    if (path.startsWith('/trending')) return 'Browsing trending';
+    if (path.startsWith('/discover')) return 'Browsing discover';
+    if (path.startsWith('/schedule')) return 'Browsing anime schedule';
+    if (path.startsWith('/history')) return 'Browsing watch history';
+    if (path.startsWith('/bookmarks')) return 'Browsing bookmarks';
+    if (path.startsWith('/settings')) return 'Browsing settings';
     return '';
   }
 
@@ -251,11 +252,17 @@
 
   /* ── Activity building ─────────────────────────────────── */
   //
-  // Every screen is a Watching activity with a single line of text under
-  // the header. Watch pages lead with the anime title ("Dragon Ball Z" /
-  // "ep8 - Family Sights"); browsing screens show the site mark as the big
-  // image (the details page uses the anime cover) and no small image —
-  // the site mark is only the small corner image on watch pages.
+  // The Tadaima presence template (all sites):
+  //
+  //   screen          title line    text below              big image      small image
+  //   homepage        site name     Browsing homepage       site icon      —
+  //   schedule        site name     Browsing anime schedule site icon     —
+  //   other sections  site name     Browsing trending, …    site icon      —
+  //   search          site name     Searching "…"           site icon      —
+  //   anime details   anime title   Viewing anime details   anime cover    site icon
+  //   watching        anime title   ep9 - Episode Title     anime cover    site icon
+  //
+  // Every screen is a Watching activity with those two text lines.
 
   function buildActivity() {
     const kind = getPageKind();
@@ -271,7 +278,7 @@
       const timing = getVideoTiming();
       const paused = !!(timing && timing.paused);
 
-      // Anime title on the title line; "ep8 - Family Sights" below it.
+      // Anime title on the title line; "ep9 - Family Sights" below it.
       let state = '';
       if (episodeNumber) state = `ep${episodeNumber}`;
       if (episodeTitle) state = state ? `${state} - ${episodeTitle}` : episodeTitle;
@@ -287,7 +294,7 @@
         largeImageKey: getLargeImageUrl() || DEFAULT_LARGE_IMAGE,
         largeImageText: animeName || 'Miruro',
         // The anime cover is the large image; the Miruro mark rides along
-        // as the small image in the corner — playback only.
+        // as the small image in the corner.
         smallImageKey: MIRURO_LOGO,
         smallImageText: 'Miruro',
         statusDisplayType: 1 // member list shows the anime title
@@ -303,16 +310,19 @@
       return payload;
     }
 
-    /* Anime details page: the anime's cover as the big image */
+    /* Anime details page: anime title + cover, site mark in the corner */
     if (kind === 'info') {
       const animeName = getAnimeTitle(false); // prefers #anime-title, then same-site links
       return {
         clear: false,
         plugin: PLUGIN,
         type: 3, // Watching — browsing screens are watching activities too
-        details: 'Browsing Anime Details',
+        details: animeName || 'Miruro',
+        state: 'Viewing anime details',
         largeImageKey: getLargeImageUrl() || MIRURO_LOGO,
         largeImageText: animeName || 'Miruro',
+        smallImageKey: MIRURO_LOGO,
+        smallImageText: 'Miruro',
         startTimestamp: browseStartedAt
       };
     }
@@ -325,32 +335,36 @@
         clear: false,
         plugin: PLUGIN,
         type: 3,
-        details: query ? `Searching "${query}"` : 'Searching Miruro',
+        details: 'Miruro',
+        state: query ? `Searching "${query}"` : 'Searching',
         largeImageKey: MIRURO_LOGO,
         largeImageText: 'Miruro',
         startTimestamp: browseStartedAt
       };
     }
 
-    /* Homepage & the rest: the site mark, titled with the site name */
+    /* Homepage */
     if (path === '/' || path === '') {
       return {
         clear: false,
         plugin: PLUGIN,
         type: 3,
         details: 'Miruro',
+        state: 'Browsing homepage',
         largeImageKey: MIRURO_LOGO,
         largeImageText: 'Miruro',
         startTimestamp: browseStartedAt
       };
     }
 
-    const section = browseSection(path); // 'Trending', 'Watch History', … ('' when unknown)
+    /* Other sections: schedule, trending, … */
+    const section = browseSection(path); // 'Browsing trending', 'Browsing anime schedule', …
     return {
       clear: false,
       plugin: PLUGIN,
       type: 3,
-      details: section ? `Browsing ${section}` : 'Browsing Miruro',
+      details: 'Miruro',
+      state: section || 'Browsing',
       largeImageKey: MIRURO_LOGO,
       largeImageText: 'Miruro',
       startTimestamp: browseStartedAt

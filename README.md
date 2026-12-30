@@ -4,7 +4,7 @@ A tiny, dependency-free native Discord Rich Presence **host** for Windows, writt
 
 Tadaima ships **empty**. You load the small Tadaima extension into your browser **once** (one "Load unpacked" / "Load Temporary Add-on" click — no store, no fees), and after that every site presence — Miruro, Re:ANIME, anything added later — installs from the dashboard in one click and activates automatically. No new browser extensions, ever.
 
-## What is implemented (Go, v0.0.3)
+## What is implemented (Go, v0.0.4)
 
 - **Discord Rich Presence** over the real Discord named pipe (`\\?\pipe\discord-ipc-0..9`), with handshake, auto-reconnect, and clean clear on exit.
 - **Loopback bridge** on `127.0.0.1:3721` (`POST /activity`, `GET /status`, `GET /healthz`) with CORS for the extension.
@@ -66,7 +66,16 @@ With several site tabs open, only the **most recently opened/focused tab** drive
      }
      ```
 
-     Browsing screens show the site mark as the big image (no small image, single text line); the site mark is only the small Discord image on watch pages.
+     The presence template for every site (all screens are Watching activities with two text lines):
+
+     | Screen | Title line | Text below | Big image | Small image |
+     |---|---|---|---|---|
+     | Homepage | site name | `Browsing homepage` | site icon | — |
+     | Schedule | site name | `Browsing anime schedule` | site icon | — |
+     | Other sections | site name | `Browsing <section>` | site icon | — |
+     | Search | site name | `Searching "<query>"` | site icon | — |
+     | Anime details | anime title | `Viewing anime details` | anime cover | site icon |
+     | Watching | anime title | `ep9 - Episode Title` (`(Paused)` appended) | anime cover | site icon |
    - `presence.js` — plain content-script code. Copy [`presences/reanime/presence.js`](presences/reanime/presence.js) and adapt the URL routing and DOM scraping. It runs in the top frame, guards against double injection, sends `chrome.runtime.sendMessage({type: 'TADAIMA_ACTIVITY', plugin: 'example', body})` on every page change + heartbeat, and stops when the background replies `{stop: true}`.
    - `icon128.png` — the site mark (small Discord image while watching).
 2. Add an entry to [`presences/catalog.json`](presences/catalog.json):
@@ -82,10 +91,16 @@ Currently in the store:
 - **Miruro** — `miruro.com / miruro.tv / miruro.cx / miruro.online / miruro.to / miruro.bz`
 - **Re:ANIME** — `reanime.cz` (primary), `reanime.bz / reanime.wtf / reanime.to` (official domains, index: `reindex.to`)
 
-Both at version 1.0.2, and the extension itself is versioned with the app (0.0.3). Every screen is a **Watching** activity with a single line of text under the header:
+Both at version 1.0.3, and the extension itself is versioned with the app (0.0.4). Every screen is a **Watching** activity with exactly two text lines — the site template:
 
-- **Browsing screens** — the **website icon** is the big image with **no small image**; the text is the site name ("Miruro"), `Searching "…"`, or `Browsing Anime Details`. The **anime details page** uses the **anime cover** as its big image, titled with the anime name.
-- **Watch pages** — the anime title is the title line, `ep8 - Episode Title` below it, the anime cover as the big image, and the site's icon as the **small image** (playback presences only).
+| Screen | Title line | Text below | Big image | Small image |
+|---|---|---|---|---|
+| Homepage | site name | `Browsing homepage` | site icon | — |
+| Schedule | site name | `Browsing anime schedule` | site icon | — |
+| Other sections | site name | `Browsing trending`, `Browsing discover`, … | site icon | — |
+| Search | site name | `Searching "…"` | site icon | — |
+| Anime details | anime title | `Viewing anime details` | anime cover | site icon |
+| Watching | anime title | `ep9 - Episode Title` (`(Paused)` appended) | anime cover | site icon |
 
 > Note: the two per-site AMO submissions (`miruro@tadaima`, `reanime@tadaima`) from the earlier architecture are **obsolete** under this model — there is nothing to sign anymore, because nothing per-site is ever installed in the browser.
 
@@ -110,7 +125,7 @@ Old `catalog_url` values from previous store layouts are migrated automatically.
 ## Build & release
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\go\scripts\build.ps1 -Version 0.0.3
+powershell -ExecutionPolicy Bypass -File .\go\scripts\build.ps1 -Version 0.0.4
 ```
 
 Outputs in `go/build/`:

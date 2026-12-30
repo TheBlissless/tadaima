@@ -24,7 +24,7 @@ import (
 )
 
 // Version is stamped at build time via -ldflags "-X main.version=...".
-var version = "0.0.3"
+var version = "0.0.4"
 
 const (
 	updateAssetName = "tadaima-go-windows-amd64.zip"
@@ -154,6 +154,9 @@ func main() {
 		log.Err("create tray icon", err)
 		return
 	}
+	// The updater relaunches via os.Exit — make sure it removes the tray
+	// icon first, or the old one lingers as a dead ghost.
+	a.updater.OnBeforeExit(a.tray.RemoveIcon)
 
 	go a.discord.Start()
 	go a.updater.StartLoop(a.ctx)

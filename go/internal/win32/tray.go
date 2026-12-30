@@ -162,6 +162,11 @@ func UTF16Slice(s string, max int) []uint16 {
 func (t *Tray) notify(msg uint32) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.notifyLocked(msg)
+}
+
+// notifyLocked sends a Shell_NotifyIconW message; the caller must hold mu.
+func (t *Tray) notifyLocked(msg uint32) {
 	r, _, err := procShellNotifyIconW.Call(uintptr(msg), uintptr(unsafe.Pointer(&t.nid)))
 	if r == 0 {
 		t.log.Error("Shell_NotifyIconW(msg=%d) failed: %v", msg, callErr(err))
@@ -196,12 +201,21 @@ func (t *Tray) Balloon(title, text string, isError bool) {
 	} else {
 		t.nid.InfoFlags = NIIF_INFO
 	}
-	t.notify(NIM_MODIFY)
+	t.notifyLocked(NIM_MODIFY)
 	t.nid.Info[0] = 0
 	t.nid.InfoTitle[0] = 0
 	t.nid.InfoFlags = 0
 	t.nid.Flags = NIF_ICON | NIF_MESSAGE | NIF_TIP
 	t.mu.Unlock()
+}
+
+// RemoveIcon removes the tray icon. Needed when the process exits without
+// going through the normal message-loop shutdown (the updater relaunches
+// the app via os.Exit, which would otherwise leak the icon as a ghost).
+func (t *Tray) RemoveIcon() {
+	t.log.Enter()
+	defer t.log.Leave()
+	t.notify(NIM_DELETE)
 }
 
 // PostCommand wakes the tray message loop from another goroutine.

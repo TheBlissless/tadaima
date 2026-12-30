@@ -61,6 +61,8 @@ type Updater struct {
 	log     *logx.Logger
 	onState func(Info)
 
+	beforeExit func()
+
 	mu       sync.Mutex
 	info     Info
 	client   *http.Client
@@ -87,6 +89,26 @@ func (u *Updater) Info() Info {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return u.info
+}
+
+// OnBeforeExit registers a callback run just before the updater terminates
+// the process to relaunch the updated executable. os.Exit skips the normal
+// tray shutdown, so without this the old process would leak its tray icon
+// as a dead ghost next to the fresh instance.
+func (u *Updater) OnBeforeExit(fn func()) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.beforeExit = fn
+}
+
+func (u *Updater) exitProcess() {
+	u.mu.Lock()
+	fn := u.beforeExit
+	u.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
+	os.Exit(0)
 }
 
 func (u *Updater) publish() {
@@ -331,8 +353,7 @@ func (u *Updater) applyRelease(ctx context.Context, rel *release, latest string)
 	u.info.RestartPending = true
 	u.mu.Unlock()
 	u.publish()
-	time.Sleep(200 * time.Millisecond)
-	os.Exit(0)
+	u.exitProcess()
 	return nil
 }
 

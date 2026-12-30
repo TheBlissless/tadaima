@@ -1,7 +1,7 @@
 {
   "id": "reanime",
   "name": "Re:ANIME",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Re:ANIME anime and episode presence",
   "match": {
     "plugin": "reanime",
@@ -14,7 +14,7 @@
     ]
   },
   "defaults": {
-    "details": "Browsing Re:ANIME",
+    "details": "Re:ANIME",
     "large_image_key": "https://cdn.jsdelivr.net/gh/TheBlissless/tadaima@main/presences/reanime/icon128.png",
     "large_image_text": "Re:ANIME"
   }

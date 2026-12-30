@@ -115,62 +115,76 @@ func TestToDiscordSmallImage(t *testing.T) {
 	}
 }
 
-func TestToDiscordBrowsingOmitsStateAndSmallImage(t *testing.T) {
-	// Manifest shaped like the shipped ones: browsing defaults only — no
-	// small_image_key, so browsing screens never get a small image.
-	const browsingManifest = `{
+func TestToDiscordPresenceTemplate(t *testing.T) {
+	// Manifest shaped like the shipped ones: site-name browsing defaults,
+	// no small_image_key (browsing screens carry no small image).
+	const siteManifest = `{
 	  "id": "reanime",
 	  "name": "Re:ANIME",
-	  "version": "1.0.1",
+	  "version": "1.0.3",
 	  "match": { "plugin": "reanime", "hosts": ["reanime.cz"] },
 	  "defaults": {
-	    "details": "Browsing Re:ANIME",
-	    "large_image_key": "https://example.com/app-logo.png",
-	    "large_image_text": "Tadaima"
+	    "details": "Re:ANIME",
+	    "large_image_key": "https://example.com/site-icon.png",
+	    "large_image_text": "Re:ANIME"
 	  }
 	}`
 	e := newEngine(t)
-	if _, err := e.Install([]byte(browsingManifest), ""); err != nil {
+	if _, err := e.Install([]byte(siteManifest), ""); err != nil {
 		t.Fatal(err)
 	}
 	m := e.Resolve(Envelope{Activity: Activity{Plugin: "reanime"}})
 
-	// Browsing screen: Watching type, a single text line, the app logo and
-	// no small image.
-	a := Activity{
+	// Homepage: site name on the title line, "Browsing homepage" below,
+	// site icon as the big image, no small image.
+	home := Activity{
 		Type:          3,
-		Details:        "Browsing Anime Details",
-		LargeImageKey: "https://example.com/app-logo.png",
-		LargeImageText: "JUJUTSU KAISEN",
+		Details:       "Re:ANIME",
+		State:         "Browsing homepage",
+		LargeImageKey: "https://example.com/site-icon.png",
+		LargeImageText: "Re:ANIME",
 	}
-	out := e.ToDiscord(a, m)
-	if _, has := out["state"]; has {
-		t.Fatalf("browsing activity should not carry a state line: %v", out)
+	out := e.ToDiscord(home, m)
+	if out["details"] != "Re:ANIME" || out["state"] != "Browsing homepage" {
+		t.Fatalf("homepage lines wrong: %v", out)
 	}
 	assets := out["assets"].(map[string]any)
 	if _, has := assets["small_image"]; has {
-		t.Fatalf("browsing activity should not show a small image: %v", assets)
-	}
-	if assets["large_image"] != "https://example.com/app-logo.png" {
-		t.Fatalf("large_image = %v", assets["large_image"])
-	}
-	if assets["large_text"] != "JUJUTSU KAISEN" {
-		t.Fatalf("large_text = %v", assets["large_text"])
+		t.Fatalf("homepage should not show a small image: %v", assets)
 	}
 
-	// The details page (Watching, no small image) carries an anime cover —
-	// it is cached like playback so a briefly missing cover comes back.
-	if got := e.resolveCover(a, "https://cdn.example/cover.jpg", "https://example.com/app-logo.png"); got != "https://cdn.example/cover.jpg" {
-		t.Fatalf("details-page cover not passed through: %v", got)
+	// Anime details page: anime title, "Viewing anime details", anime
+	// cover as the big image and the site mark in the corner.
+	details := Activity{
+		Type:           3,
+		Details:        "JUJUTSU KAISEN",
+		State:          "Viewing anime details",
+		LargeImageKey:  "https://cdn.anilist/cover.jpg",
+		LargeImageText: "JUJUTSU KAISEN",
+		SmallImageKey:  "https://example.com/site-icon.png",
+		SmallImageText: "Re:ANIME",
 	}
-	if len(e.covers) != 1 || e.covers["JUJUTSU KAISEN"] != "https://cdn.example/cover.jpg" {
+	out = e.ToDiscord(details, m)
+	if out["details"] != "JUJUTSU KAISEN" || out["state"] != "Viewing anime details" {
+		t.Fatalf("details-page lines wrong: %v", out)
+	}
+	assets = out["assets"].(map[string]any)
+	if assets["large_image"] != "https://cdn.anilist/cover.jpg" {
+		t.Fatalf("details-page big image = %v", assets["large_image"])
+	}
+	if assets["small_image"] != "https://example.com/site-icon.png" {
+		t.Fatalf("details-page small image = %v", assets["small_image"])
+	}
+
+	// The details page's cover is cached so a briefly missing cover comes
+	// back instead of flashing the site icon.
+	if len(e.covers) != 1 || e.covers["JUJUTSU KAISEN"] != "https://cdn.anilist/cover.jpg" {
 		t.Fatalf("details-page cover not cached: %v", e.covers)
 	}
 
-	// Homepage-style browsing (big image = site logo = the manifest
-	// fallback) never gets remembered — the cache stays anime-only.
-	home := Activity{Type: 3, Details: "Miruro", LargeImageKey: "https://example.com/app-logo.png", LargeImageText: "Miruro"}
-	if got := e.resolveCover(home, "https://example.com/app-logo.png", "https://example.com/app-logo.png"); got != "https://example.com/app-logo.png" {
+	// Homepage browsing (big image = site icon = the manifest fallback)
+	// never gets remembered — the cache stays anime-only.
+	if got := e.resolveCover(home, "https://example.com/site-icon.png", "https://example.com/site-icon.png"); got != "https://example.com/site-icon.png" {
 		t.Fatalf("homepage image unexpectedly resolved: %v", got)
 	}
 	if len(e.covers) != 1 {
