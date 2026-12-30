@@ -51,14 +51,15 @@ Firefox is the one browser that still allows fully automated, free extension ins
 
 - Firefox reads the policy on startup, downloads the XPI from `install_url`, installs it silently, and **re-checks the URL for updates and re-installs it if removed**. Only Mozilla-signed XPIs are accepted, which is why each release must be signed once (free, unlisted — see below). The host only ever touches its own entries in the value; anything else already in there (e.g. a corporate policy) is preserved verbatim, and removing the extension from the dashboard removes its policy entry first so Firefox stops re-installing it.
 
-**Releasing an extension update (the only manual step, ~2 minutes):** the signed XPI must be rebuilt whenever an extension changes.
+**Releasing an extension update (the only manual step, ~2 minutes):** the signed XPI must be rebuilt whenever an extension changes. When AMO asks how to distribute the version, pick **"Selbständig / On your own"** (self-distribution — see [`store/firefox/README.md`](store/firefox/README.md) for why, and for the full checklist):
 
-1. Build the XPI from the extension folder (Windows 10+ ships `tar.exe`):
+1. Bump the version in three places: the extension's `manifest.json`, `store/catalog.json` (extension + presence versions), and `store/firefox/updates.json`.
+2. Build the XPI (manifest.json must sit at the archive root; use `tar.exe`, not `Compress-Archive` which writes broken backslash zip entries):
    ```powershell
-   tar.exe -a -c -f store\firefox\reanime.xpi -C store\extensions\reanime .
+   tar.exe -a -c -f store\firefox\reanime.xpi -C store\extensions\reanime manifest.json background.js content.js iframe.js icons
    ```
-2. Sign it at [addons.mozilla.org](https://addons.mozilla.org/developers/) (free account): **Manage My Submissions → Submit a New Add-on → On this site (unlisted)**, upload the XPI, and download the **signed** XPI. Or automate it with [web-ext](https://github.com/mozilla/web-ext): `web-ext sign --api-key=… --api-secret=… --channel=unlisted --source-dir store\extensions\reanime --artifacts-dir store\firefox`.
-3. Replace `store/firefox/<id>.xpi` in the repo (stable filename — the catalog's `install_url` never changes) and push. Firefox picks the new version up on its own.
+3. Sign it (free) at [addons.mozilla.org](https://addons.mozilla.org/developers/): **Your add-on → Upload a New Version** (or *Submit a New Add-on* the first time) → **Selbständig** → upload the XPI → open the version page and download the **signed** XPI. Or automate it with [web-ext](https://github.com/mozilla/web-ext): `web-ext sign --api-key=… --api-secret=… --channel=unlisted --source-dir store\extensions\reanime --artifacts-dir store\firefox`.
+4. Replace `store/firefox/<id>.xpi` with the signed file (keep the short name), commit and push. Firefox picks the new version up on its own — through the policy's `install_url` for dashboard installs, and through the manifest's `update_url` (`store/firefox/updates.json`) for manually installed copies.
 
 ### Why is the Chrome step still manual?
 
