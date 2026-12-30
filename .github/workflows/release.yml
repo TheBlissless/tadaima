@@ -54,5 +54,3 @@ jobs:
             go/build/tadaima-go-setup.exe
             go/build/tadaima.exe
             go/build/tadaima-go-windows-amd64.zip
-            go/build/miruro-rpc-extension.zip
-            go/build/reanime-rpc-extension.zip

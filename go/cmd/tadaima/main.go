@@ -23,7 +23,7 @@ import (
 )
 
 // Version is stamped at build time via -ldflags "-X main.version=...".
-var version = "1.0.0"
+var version = "0.0.2"
 
 const (
 	updateAssetName  = "tadaima-go-windows-amd64.zip"

@@ -17,8 +17,7 @@
  * becomes visible/focused. Owner state is kept in session storage so it
  * survives MV3 service-worker sleep.
  *
- * Since v1.1.0 the worker is also the extension's link to the Tadaima
- * dashboard:
+ * The worker is also the extension's link to the Tadaima dashboard:
  *   - Left-clicking the toolbar icon opens (or focuses) the dashboard at
  *     http://127.0.0.1:3721/.
  *   - It registers itself with the host (`/api/extension/register`) so the

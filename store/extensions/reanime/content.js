@@ -25,7 +25,8 @@
   if (window !== window.top) return; // only the top frame drives the presence
 
   const BRIDGE_URL = 'http://127.0.0.1:3721/activity';
-  // Hosted extension icon (this repo) used for browsing screens.
+  // The Re:ANIME mark (this repo), used for browsing screens and as the
+  // small "website" image on watch pages.
   const REANIME_LOGO =
     'https://cdn.jsdelivr.net/gh/TheBlissless/tadaima@main/store/extensions/reanime/icons/icon128.png';
 
@@ -262,6 +263,10 @@
         state,
         largeImageKey: getLargeImageUrl() || REANIME_LOGO,
         largeImageText: animeName || 'Re:ANIME',
+        // The anime cover is the large image; the Re:ANIME mark rides along
+        // as the small image in the corner.
+        smallImageKey: REANIME_LOGO,
+        smallImageText: 'Re:ANIME',
         statusDisplayType: 2 // member list shows the anime name
       };
 

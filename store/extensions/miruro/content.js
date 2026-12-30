@@ -23,11 +23,10 @@
   if (window !== window.top) return; // only the top frame drives the presence
 
   const BRIDGE_URL = 'http://127.0.0.1:3721/activity';
-  // Hosted Miruro logo used for browsing screens. After pushing this repo to
-  // your own GitHub, replace with:
-  // https://cdn.jsdelivr.net/gh/<your-user>/<your-repo>@main/miruro-rpc-extension/icons/icon128.png
+  // The Miruro mark (this repo), used for browsing screens and as the small
+  // "website" image on watch pages.
   const MIRURO_LOGO =
-    'https://cdn.jsdelivr.net/gh/DulinNethmira/miruro-discord-rpc@main/assets/icon.png';
+    'https://cdn.jsdelivr.net/gh/TheBlissless/tadaima@main/store/extensions/miruro/icons/icon128.png';
   // Fallback cover for watch pages (kept from the original design).
   const DEFAULT_LARGE_IMAGE =
     'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx813-ZhnFNOeCU5dQ.png';
@@ -278,6 +277,10 @@
         state,
         largeImageKey: getLargeImageUrl() || DEFAULT_LARGE_IMAGE,
         largeImageText: animeName || 'Miruro',
+        // The anime cover is the large image; the Miruro mark rides along as
+        // the small image in the corner.
+        smallImageKey: MIRURO_LOGO,
+        smallImageText: 'Miruro',
         statusDisplayType: 2 // member list shows the anime name
       };
 

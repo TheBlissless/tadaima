@@ -5,11 +5,25 @@
     {
       "id": "miruro",
       "name": "Miruro",
-      "version": "1.1.0",
+      "version": "1.0.0",
       "description": "Discord Rich Presence for Miruro — watch pages with episode, cover and playback timestamps, plus anime details, search and browsing screens. Left-click the toolbar icon to open the Tadaima dashboard.",
       "hosts": ["miruro.tv", "miruro.cx", "miruro.online", "miruro.to", "miruro.bz"],
       "path": "store/extensions/miruro",
-      "built_in": true,
+      "presence": {
+        "id": "miruro",
+        "name": "Miruro",
+        "version": "1.0.0",
+        "description": "Miruro anime and episode presence",
+        "match": {
+          "plugin": "miruro",
+          "hosts": ["miruro.tv", "miruro.cx", "miruro.online", "miruro.to", "miruro.bz"]
+        },
+        "defaults": {
+          "details": "Browsing Miruro",
+          "large_image_key": "https://cdn.jsdelivr.net/gh/TheBlissless/tadaima@main/store/extensions/miruro/icons/icon128.png",
+          "large_image_text": "Miruro"
+        }
+      },
       "source_url": "https://github.com/TheBlissless/tadaima"
     },
     {

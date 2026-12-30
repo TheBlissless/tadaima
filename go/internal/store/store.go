@@ -44,7 +44,6 @@ type ExtensionItem struct {
 	BaseURL     string          `json:"base_url,omitempty"` // explicit HTTPS dir URL, overrides path
 	Presence    json.RawMessage `json:"presence,omitempty"` // host-side presence manifest to install
 	SourceURL   string          `json:"source_url,omitempty"`
-	BuiltIn     bool            `json:"built_in,omitempty"` // presence is built into the host (miruro)
 }
 
 // Item is a v1 catalog entry: a presence manifest only.

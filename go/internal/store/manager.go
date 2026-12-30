@@ -90,7 +90,6 @@ type ExtView struct {
 	Description    string      `json:"description,omitempty"`
 	Hosts          []string    `json:"hosts,omitempty"`
 	Enabled        bool        `json:"enabled"`
-	BuiltIn        bool        `json:"built_in"`        // host-side presence is built-in (miruro)
 	StoreInstalled bool        `json:"store_installed"` // extension folder installed from the store
 	Folder         string      `json:"folder,omitempty"`
 	Browser        BrowserInfo `json:"browser"`
@@ -264,8 +263,8 @@ func (m *Manager) InstallExtension(ctx context.Context, cat *Catalog, item Exten
 		return nil, err
 	}
 
-	// 3. Host-side presence manifest (unless the presence is built-in).
-	if !item.BuiltIn && len(item.Presence) > 0 {
+	// 3. Host-side presence manifest.
+	if len(item.Presence) > 0 {
 		if _, err := m.engine.Install(item.Presence, ""); err != nil {
 			return nil, fmt.Errorf("install presence manifest: %w", err)
 		}
@@ -310,7 +309,6 @@ func (m *Manager) RemoveExtension(id string) error {
 		return err
 	}
 	if err := m.engine.Remove(id); err != nil {
-		// Built-in presences (miruro) cannot be removed — that is expected.
 		m.log.Trace("presence manifest for %s: %v", id, err)
 	}
 	delete(m.installed, id)
@@ -399,7 +397,6 @@ func (m *Manager) Views() []ExtView {
 			Description: p.Description,
 			Hosts:       p.Hosts,
 			Enabled:     p.Enabled,
-			BuiltIn:     p.BuiltIn,
 		}
 		if inst, ok := installed[p.ID]; ok {
 			v.StoreInstalled = true
@@ -462,7 +459,7 @@ func (m *Manager) fetch(ctx context.Context, url string, maxBytes int64) ([]byte
 }
 
 func validExtensionID(id string) bool {
-	if id == "" || len(id) > 40 || id == "miruro" {
+	if id == "" || len(id) > 40 {
 		return false
 	}
 	if strings.ContainsAny(id, `\/: `) {

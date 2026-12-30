@@ -1,9 +1,8 @@
-// Package presence is the plugin-compatible presence engine. The built-in
-// Miruro presence reproduces the exact activity built by miruro-rpc-extension;
-// additional websites can be added by dropping a manifest into plugins/ or
-// installing one from the store catalog, with no code changes or rebuild.
-// Tadaima itself is site-agnostic: every site is just a manifest plus an
-// extension that POSTs activities to the bridge.
+// Package presence is the plugin-compatible presence engine. The app ships
+// with no presences at all: every site is a manifest installed from the store
+// catalog (see internal/store) plus a browser extension that POSTs activities
+// to the bridge. Additional websites can also be added by dropping a manifest
+// into plugins/ — no app changes or rebuild.
 package presence
 
 import (
@@ -22,7 +21,7 @@ import (
 	"tadaima/internal/logx"
 )
 
-// Activity mirrors the JSON payload POSTed by miruro-rpc-extension/content.js.
+// Activity mirrors the JSON payload POSTed by the extensions' content.js.
 type Activity struct {
 	Clear             bool   `json:"clear"`
 	Type              int    `json:"type"`
@@ -30,6 +29,8 @@ type Activity struct {
 	State             string `json:"state"`
 	LargeImageKey     string `json:"largeImageKey"`
 	LargeImageText    string `json:"largeImageText"`
+	SmallImageKey     string `json:"smallImageKey"`
+	SmallImageText    string `json:"smallImageText"`
 	StartTimestamp    int64  `json:"startTimestamp"`
 	EndTimestamp      int64  `json:"endTimestamp"`
 	StatusDisplayType int    `json:"statusDisplayType"`
@@ -66,37 +67,10 @@ type Manifest struct {
 	Name        string   `json:"name"`
 	Version     string   `json:"version"`
 	Description string   `json:"description,omitempty"`
-	BuiltIn     bool     `json:"built_in,omitempty"`
 	Match       Match    `json:"match"`
 	Defaults    Defaults `json:"defaults"`
 	SourceURL   string   `json:"source_url,omitempty"`
 	SHA256      string   `json:"sha256,omitempty"`
-}
-
-// The exact constants used by miruro-rpc-extension/content.js.
-const (
-	MiruroLogo          = "https://cdn.jsdelivr.net/gh/DulinNethmira/miruro-discord-rpc@main/assets/icon.png"
-	MiruroDefaultCover  = "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx813-ZhnFNOeCU5dQ.png"
-)
-
-func BuiltInMiruro() Manifest {
-	return Manifest{
-		ID:          "miruro",
-		Name:        "Miruro",
-		Version:     "1.0.0",
-		Description: "Miruro anime and episode presence",
-		BuiltIn:     true,
-		Match: Match{
-			Plugin: "miruro",
-			Hosts: []string{
-				"miruro.tv", "miruro.cx", "miruro.online", "miruro.to", "miruro.bz",
-			},
-		},
-		Defaults: Defaults{
-			LargeImageKey:  MiruroLogo,
-			LargeImageText: "Miruro",
-		},
-	}
 }
 
 // Engine holds the built-in presence plus any user-installed manifests.
@@ -126,8 +100,8 @@ func New(dir string, log *logx.Logger, disabled []string) *Engine {
 	return e
 }
 
-// Load reads built-in and on-disk manifests. Errors in individual files are
-// logged and skipped so one bad manifest never breaks the app.
+// Load reads on-disk manifests. Errors in individual files are logged and
+// skipped so one bad manifest never breaks the app.
 func (e *Engine) Load() error {
 	e.log.Enter()
 	defer e.log.Leave()
@@ -135,8 +109,6 @@ func (e *Engine) Load() error {
 	defer e.mu.Unlock()
 
 	e.plugins = make(map[string]*Manifest)
-	builtIn := BuiltInMiruro()
-	e.plugins[builtIn.ID] = &builtIn
 
 	entries, err := os.ReadDir(e.dir)
 	if err != nil {
@@ -165,7 +137,6 @@ func (e *Engine) Load() error {
 			e.log.Warn("rejected manifest %s: %v", path, verr)
 			continue
 		}
-		m.BuiltIn = false
 		if m.SHA256 != "" {
 			sum := sha256.Sum256(data)
 			if !strings.EqualFold(hex.EncodeToString(sum[:]), m.SHA256) {
@@ -182,8 +153,8 @@ func (e *Engine) Load() error {
 
 func validate(m *Manifest) error {
 	m.ID = strings.ToLower(strings.TrimSpace(m.ID))
-	if m.ID == "" || m.ID == "miruro" {
-		return errors.New("missing or reserved id")
+	if m.ID == "" {
+		return errors.New("missing id")
 	}
 	if len(m.ID) > 40 || strings.ContainsAny(m.ID, `\/:`) {
 		return errors.New("unsafe id")
@@ -205,8 +176,9 @@ func isSafeImageKey(k string) bool {
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
 }
 
-// Resolve picks the plugin for an incoming activity. The built-in Miruro
-// presence is the default so the unmodified example extension works as-is.
+// Resolve picks the plugin for an incoming activity by its plugin hint or
+// origin host. With no presences installed nothing matches, and activities
+// are ignored until one is installed from the store.
 func (e *Engine) Resolve(env Envelope) *Manifest {
 	e.log.Enter(env.Plugin, env.Origin, env.HeaderPlugin, env.HeaderOrigin)
 	defer e.log.Leave()
@@ -221,7 +193,7 @@ func (e *Engine) Resolve(env Envelope) *Manifest {
 			e.log.Trace("resolved plugin by name: %s", m.ID)
 			return clone(m)
 		}
-		e.log.Warn("unknown plugin hint %q, falling back", name)
+		e.log.Warn("unknown plugin hint %q", name)
 	}
 	if origin != "" {
 		host := strings.ToLower(origin)
@@ -236,10 +208,6 @@ func (e *Engine) Resolve(env Envelope) *Manifest {
 				}
 			}
 		}
-	}
-	if m, ok := e.plugins["miruro"]; ok {
-		e.log.Trace("resolved default plugin: %s", m.ID)
-		return clone(m)
 	}
 	return nil
 }
@@ -264,8 +232,10 @@ func (e *Engine) ToDiscord(a Activity, m *Manifest) map[string]any {
 	}
 	details := clampText(firstNonEmpty(a.Details, def.Details, pluginName), 128)
 	state := clampText(a.State, 128)
-	largeImage := e.resolveCover(a, firstNonEmpty(a.LargeImageKey, def.LargeImageKey))
+	largeImage := e.resolveCover(a, firstNonEmpty(a.LargeImageKey, def.LargeImageKey), def.LargeImageKey)
 	largeText := clampText(firstNonEmpty(a.LargeImageText, def.LargeImageText, details), 128)
+	smallImage := firstNonEmpty(a.SmallImageKey, def.SmallImageKey)
+	smallText := clampText(firstNonEmpty(a.SmallImageText, def.SmallImageText), 128)
 
 	assets := map[string]any{}
 	if largeImage != "" {
@@ -274,11 +244,11 @@ func (e *Engine) ToDiscord(a Activity, m *Manifest) map[string]any {
 	if largeText != "" {
 		assets["large_text"] = largeText
 	}
-	if def.SmallImageKey != "" {
-		assets["small_image"] = def.SmallImageKey
+	if smallImage != "" {
+		assets["small_image"] = smallImage
 	}
-	if def.SmallImageText != "" {
-		assets["small_text"] = def.SmallImageText
+	if smallText != "" {
+		assets["small_text"] = smallText
 	}
 
 	discordType := a.Type
@@ -314,11 +284,11 @@ func (e *Engine) ToDiscord(a Activity, m *Manifest) map[string]any {
 	return out
 }
 
-// resolveCover keeps a small per-title cache of real anime cover URLs. Miruro's
-// SPA can briefly report a missing cover or the generic logo while loading;
-// reusing the last known cover for the same anime prevents the Discord icon
-// from flashing in place of the actual cover art.
-func (e *Engine) resolveCover(a Activity, given string) string {
+// resolveCover keeps a small per-title cache of real anime cover URLs. A
+// site's SPA can briefly report a missing cover or the generic site logo
+// while loading; reusing the last known cover for the same anime prevents
+// the Discord icon from flashing in place of the actual cover art.
+func (e *Engine) resolveCover(a Activity, given, fallbackImage string) string {
 	given = strings.TrimSpace(given)
 	if a.Type != 3 && a.State != "Browsing Anime Details" {
 		return given // browsing/search screens intentionally use the site logo
@@ -327,21 +297,19 @@ func (e *Engine) resolveCover(a Activity, given string) string {
 	if title == "" {
 		return given
 	}
-	fallback := given == "" || given == MiruroLogo
+	isFallback := given == "" || (fallbackImage != "" && given == fallbackImage)
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if cached, ok := e.covers[title]; ok {
-		// The extension's static DEFAULT_LARGE_IMAGE is only a fallback when
-		// we already know a different real cover for this anime.
-		if fallback || (given == MiruroDefaultCover && cached != MiruroDefaultCover) {
+		if isFallback && cached != "" {
 			e.log.Trace("reusing cached cover for %q: %s", title, cached)
 			return cached
 		}
 		e.rememberCoverLocked(title, given)
 		return given
 	}
-	if !fallback {
+	if !isFallback {
 		e.rememberCoverLocked(title, given)
 	}
 	return given
@@ -403,7 +371,6 @@ type View struct {
 	Name        string   `json:"name"`
 	Version     string   `json:"version"`
 	Description string   `json:"description,omitempty"`
-	BuiltIn     bool     `json:"built_in"`
 	Enabled     bool     `json:"enabled"`
 	SourceURL   string   `json:"source_url,omitempty"`
 	Hosts       []string `json:"hosts,omitempty"`
@@ -421,7 +388,6 @@ func (e *Engine) List() []View {
 			Name:        m.Name,
 			Version:     m.Version,
 			Description: m.Description,
-			BuiltIn:     m.BuiltIn,
 			Enabled:     !e.disabled[m.ID],
 			SourceURL:   m.SourceURL,
 			Hosts:       m.Match.Hosts,
@@ -486,18 +452,15 @@ func (e *Engine) Install(data []byte, expectedSHA256 string) (*Manifest, error) 
 	return &m, nil
 }
 
-// Remove deletes a user-installed manifest.
+// Remove deletes an installed manifest.
 func (e *Engine) Remove(id string) error {
 	e.log.Enter(id)
 	defer e.log.Leave()
 	e.mu.RLock()
-	m, ok := e.plugins[id]
+	_, ok := e.plugins[id]
 	e.mu.RUnlock()
 	if !ok {
 		return fmt.Errorf("unknown presence %q", id)
-	}
-	if m.BuiltIn {
-		return errors.New("built-in presence cannot be removed")
 	}
 	path := filepath.Join(e.dir, id+".json")
 	if err := os.Remove(path); err != nil {

@@ -125,7 +125,6 @@ function renderExtensions() {
     const c = document.createElement('div'); c.className = 'card';
     const info = document.createElement('div');
     const badges =
-      (p.built_in ? '<span class="badge">built-in presence</span>' : '') +
       (p.store_installed ? '<span class="badge">store</span>' : '') +
       (p.browser && p.browser.loaded ? '<span class="badge ok">loaded in browser</span>' : '');
     info.innerHTML = '<b>' + esc(p.name) + badges + '</b>' +

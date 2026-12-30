@@ -2,9 +2,9 @@
 
 A tiny, dependency-free native Discord Rich Presence **host** for Windows, written in **Go**.
 
-Tadaima is site-agnostic: browser extensions watch their site, POST the activity to `http://127.0.0.1:3721/activity`, and Tadaima forwards it to Discord over the local IPC pipe. Site support lives in the **extension store** ([`store/`](store)) — install extensions from the dashboard, enable/disable them there, and delete them there. New sites need no app changes or rebuild.
+Tadaima is site-agnostic and ships **empty**: browser extensions watch their site, POST the activity to `http://127.0.0.1:3721/activity`, and Tadaima forwards it to Discord over the local IPC pipe. All site support — Miruro, Re:ANIME, anything you add later — installs from the **extension store** ([`store/`](store)) via the dashboard, with no app changes or rebuild.
 
-## What is implemented (Go, v1)
+## What is implemented (Go, v0.0.2)
 
 - **Discord Rich Presence** over the real Discord named pipe (`\\?\pipe\discord-ipc-0..9`), with handshake, auto-reconnect, and clean clear on exit.
 - **Loopback bridge** on `127.0.0.1:3721` (`POST /activity`, `GET /status`, `GET /healthz`) with CORS for browser extensions.
@@ -12,7 +12,7 @@ Tadaima is site-agnostic: browser extensions watch their site, POST the activity
 - **Windows tray icon** (own Win32 message window + `Shell_NotifyIconW`) with Enable/Disable, Start with Windows, Open log / Open folder, Check for updates, and Exit.
 - **Full event-trace log** `tadaima.log` beside the executable: every function entry/exit, HTTP request/body, IPC frame, and config change. Rotates at 4 MiB with 2 backups; level configurable via `log_level` (`trace` by default).
 - **Self-updater** checks GitHub Releases every 6 hours (or on demand), downloads the release zip, swaps `tadaima.exe` atomically, and restarts - no elevated permissions.
-- **Extension store** — the dashboard downloads extension packages from the GitHub-hosted catalog ([`store/catalog.json`](store/catalog.json)) into `extensions/<id>/`, installs their presence manifests, and manages them end-to-end (enable/disable, update, remove with browser self-uninstall).
+- **Extension store** — the dashboard downloads extension packages from the GitHub-hosted catalog ([`store/catalog.json`](store/catalog.json)) into `extensions/<id>/`, installs their presence manifests, and manages them end-to-end (enable/disable, update, remove with browser self-uninstall). The app starts with zero presences; everything is user-installed.
 - **Single static executable** (`-trimpath -ldflags "-s -w -H=windowsgui"`), no runtime, no admin, no external Go dependencies.
 
 ## Install (recommended, per-user)
@@ -33,12 +33,20 @@ Every supported site is a small browser extension in the same style ([`store/ext
 
 1. Open the dashboard at `http://127.0.0.1:3721/` — or **left-click any Tadaima extension's toolbar icon**, which opens (or focuses) it.
 2. In the **Store** section, click **Load Store Catalog**, then **Install** on an extension. The host downloads the package from this repo's `store/` directory into `extensions/<id>/` and installs its presence manifest.
-3. Chrome only allows unpacked extensions to be loaded by hand: open `chrome://extensions` (the dashboard has a button when a Tadaima extension is already loaded), enable **Developer mode**, click **Load unpacked**, and pick the folder shown in the dashboard.
+3. Load it in Chrome: open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and pick the folder shown in the dashboard. This one click is the only manual step — Chrome deliberately provides no way to load an unpacked (folder) extension programmatically (see "Why is the last step manual?" below).
 4. That's it. The dashboard's **Extensions & Presences** section now shows the extension with its state — toggle it on/off, open its folder, update it (after an update, press the extension's ⟳ icon on `chrome://extensions` once), or remove it. Removing deletes the local folder, the presence manifest, and the browser extension uninstalls itself on its next check (~a minute, or instantly while you're on the site).
 
 Store extensions announce themselves to the host (dashboard shows **loaded in browser**), and the host ignores activities from disabled presences — so enable/disable is enforced in both places.
 
-The Miruro extension can also be loaded the old way: download `miruro-rpc-extension.zip` from a release and **Load unpacked** it. Extensions loaded by hand (not through the dashboard) are never managed or auto-removed; only store-installed ones are.
+### Why is the last step manual?
+
+Chrome intentionally closed every programmatic path for installing local extensions:
+
+- The Windows registry "external extensions" mechanism only accepts **Chrome Web Store** `update_url`s — local CRX paths and unpacked folders have been rejected since Chrome 33.
+- The `--load-extension` command-line flag was **removed from branded Chrome builds in Chrome 137** (mid-2025); it now only works in Chromium-for-Testing builds.
+- There is no `chrome.*` API for installing extensions, and web pages cannot open `chrome://` pages (which is why the dashboard asks an already-loaded extension to open `chrome://extensions` for it).
+
+The only fully-automated alternative is publishing to the **Chrome Web Store** (an *unlisted* extension still installs with one "Add to Chrome" click from a link your dashboard can open, and gets auto-updates). For a personal project, the one-time **Load unpacked** click per extension is the simplest compliant option — everything before and after it is automated by the dashboard.
 
 ### Multi-tab behavior
 
@@ -67,12 +75,14 @@ With several site tabs open, only the **most recently opened/focused tab** drive
 }
 ```
 
-`path` is resolved against the catalog's `raw_base` (plain HTTPS file URLs, e.g. raw.githubusercontent.com). The host downloads `manifest.json` first and derives the full file list from it — no file lists to maintain. `built_in: true` (used by miruro) means the presence manifest is part of the host and only the extension files are installed. Push to the repo, press **Load Store Catalog** in the dashboard, install.
+`path` is resolved against the catalog's `raw_base` (plain HTTPS file URLs, e.g. raw.githubusercontent.com). The host downloads `manifest.json` first and derives the full file list from it — no file lists to maintain. Push to the repo, press **Load Store Catalog** in the dashboard, install.
 
 Currently in the store:
 
 - **Miruro** — `miruro.tv / miruro.cx / miruro.online / miruro.to / miruro.bz`
 - **Re:ANIME** — `reanime.cz` (primary), `reanime.bz / reanime.wtf / reanime.to` (official domains, index: `reindex.to`)
+
+Both extensions show the site's icon as the **small Discord image** while watching (the anime cover stays the large image), and each starts at version 1.0.0.
 
 ## Config
 
@@ -95,7 +105,7 @@ Installed extensions are tracked in `extensions.json` beside it; extension folde
 ## Build & release
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\go\scripts\build.ps1 -Version 1.1.0
+powershell -ExecutionPolicy Bypass -File .\go\scripts\build.ps1 -Version 0.0.2
 ```
 
 Outputs in `go/build/`:
@@ -105,10 +115,10 @@ Outputs in `go/build/`:
 | `tadaima.exe` | Standalone tray host |
 | `tadaima-go-setup.exe` | Per-user NSIS installer |
 | `tadaima-go-windows-amd64.zip` | Portable package / auto-updater asset |
-| `miruro-rpc-extension.zip` | Miruro browser extension (load unpacked) |
-| `reanime-rpc-extension.zip` | Re:ANIME browser extension (load unpacked) |
 
-A GitHub Actions workflow (`.github/workflows/release.yml`) builds and publishes these assets automatically when you push a `v*` tag (or run the workflow manually with a version).
+Browser extensions are not release assets — they install through the dashboard's store.
+
+A GitHub Actions workflow (`.github/workflows/release.yml`) builds and publishes these assets automatically when you push a `v*` tag (or run the workflow manually with a version). `go/scripts/release.ps1` does the same publish from a local machine with a GitHub PAT.
 
 ## Repo layout
 

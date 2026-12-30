@@ -6,7 +6,7 @@
   $env:GH_TOKEN = 'ghp_...'; .\release.ps1 -Version 1.0.0
 #>
 param(
-  [string]$Version = "1.0.0",
+  [string]$Version = "0.0.2",
   [string]$Token = "",
   [switch]$Draft,
   [switch]$Prerelease,
@@ -46,7 +46,7 @@ catch {
   $body = @{
     tag_name         = $tag
     name             = "Tadaima v$Version (Go)"
-    body             = "Per-user, no-admin Go Rich Presence host for Windows.`n`nAssets:`n- ``tadaima-go-setup.exe``: per-user installer`n- ``tadaima.exe``: standalone tray host`n- ``tadaima-go-windows-amd64.zip``: portable package / auto-updater archive`n- ``miruro-rpc-extension.zip``: Miruro browser extension (unpack/load in Chrome)"
+    body             = "Per-user, no-admin Go Rich Presence host for Windows.`n`nAssets:`n- ``tadaima-go-setup.exe``: per-user installer`n- ``tadaima.exe``: standalone tray host`n- ``tadaima-go-windows-amd64.zip``: portable package / auto-updater archive`n`nBrowser extensions (Miruro, Re:ANIME, ...) are installed from the dashboard's built-in store."
     draft            = [bool]$Draft
     prerelease       = [bool]$Prerelease
     generate_release_notes = $false
@@ -54,7 +54,7 @@ catch {
   $release = Invoke-RestMethod -Uri "$api/releases" -Headers $headers -Method Post -Body $body -ContentType "application/json; charset=utf-8"
 }
 
-$assets = @("tadaima-go-setup.exe", "tadaima.exe", "tadaima-go-windows-amd64.zip", "miruro-rpc-extension.zip")
+$assets = @("tadaima-go-setup.exe", "tadaima.exe", "tadaima-go-windows-amd64.zip")
 foreach ($name in $assets) {
   $path = Join-Path $buildDir $name
   if (-not (Test-Path $path)) { throw "Missing release asset: $path" }
