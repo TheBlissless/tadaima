@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"tadaima/assets"
 	"tadaima/internal/logx"
 	"tadaima/internal/presence"
 	"tadaima/internal/store"
@@ -43,6 +44,7 @@ type App interface {
 	ExtensionRev() int
 	RegisterExtension(store.Registration)
 	OpenExtensionFolder() error
+	OpenChromeExtensions() error
 	Version() string
 	LogPath() string
 	ViewLog()
@@ -75,6 +77,8 @@ func New(addr string, app App, log *logx.Logger) *Server {
 	mux.HandleFunc("/api/extension/state", s.handleExtensionState)
 	mux.HandleFunc("/api/extension/register", s.handleExtensionRegister)
 	mux.HandleFunc("/api/extension/folder", s.handleExtensionFolder)
+	mux.HandleFunc("/api/extension/chrome", s.handleExtensionChrome)
+	mux.HandleFunc("/app-icon.png", s.handleAppIcon)
 	mux.HandleFunc("/api/log", s.handleLog)
 	mux.HandleFunc("/api/exit", s.handleExit)
 	mux.HandleFunc("/api/stack", s.handleStack)
@@ -333,6 +337,27 @@ func (s *Server) handleExtensionFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleExtensionChrome opens the browser's extensions page. A web page
+// cannot navigate to chrome:// URLs, so the dashboard asks the host to
+// launch the browser executable directly instead.
+func (s *Server) handleExtensionChrome(w http.ResponseWriter, r *http.Request) {
+	s.log.Enter(r.Method)
+	defer s.log.Leave()
+	if err := s.app.OpenChromeExtensions(); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleAppIcon serves the embedded app logo for the dashboard header and
+// browser tab.
+func (s *Server) handleAppIcon(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "max-age=86400")
+	_, _ = w.Write(assets.AppIcon)
 }
 
 func (s *Server) handleLog(w http.ResponseWriter, r *http.Request) {

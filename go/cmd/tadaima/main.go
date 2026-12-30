@@ -24,7 +24,7 @@ import (
 )
 
 // Version is stamped at build time via -ldflags "-X main.version=...".
-var version = "0.0.2"
+var version = "0.0.3"
 
 const (
 	updateAssetName = "tadaima-go-windows-amd64.zip"
@@ -411,6 +411,80 @@ func (a *app) OpenExtensionFolder() error {
 		return errors.New("the browser extension is not set up yet")
 	}
 	return win32.OpenURL(a.xmgr.ExtensionFolder())
+}
+
+// browserLaunch describes one Chromium-family browser and the URL its
+// CLI wants for the extensions page (Edge speaks edge:// natively).
+type browserLaunch struct {
+	exe  string // App Paths name / file name
+	url  string
+	args []string
+}
+
+// OpenChromeExtensions opens the browser's extensions page. A web page
+// cannot navigate to chrome:// URLs and the OS has no protocol handler
+// for them, so the dashboard asks the host to launch the browser
+// executable directly (Chromium accepts chrome:// URLs on the command
+// line). Chrome, Edge and Brave are tried, in that order.
+func (a *app) OpenChromeExtensions() error {
+	a.log.Enter()
+	defer a.log.Leave()
+	candidates := []browserLaunch{
+		{exe: "chrome.exe", url: "chrome://extensions"},
+		{exe: "msedge.exe", url: "edge://extensions"},
+		{exe: "brave.exe", url: "chrome://extensions"},
+	}
+	var lastErr error
+	for _, b := range candidates {
+		path, ok := win32.AppPath(b.exe)
+		if !ok {
+			// App Paths misses some per-user installs; check the usual spots.
+			path, ok = findBrowserFallback(b.exe)
+			if !ok {
+				continue
+			}
+		}
+		a.log.Info("opening %s at %s", b.exe, b.url)
+		if err := win32.OpenApp(path, b.url); err != nil {
+			lastErr = err
+			continue
+		}
+		return nil
+	}
+	if lastErr == nil {
+		lastErr = errors.New("no Chromium browser (Chrome, Edge, Brave) found")
+	}
+	a.log.Err("open extensions page", lastErr)
+	return lastErr
+}
+
+// findBrowserFallback looks for the browser executable in its default
+// install locations when the App Paths registry key is missing.
+func findBrowserFallback(exe string) (string, bool) {
+	local := os.Getenv("LOCALAPPDATA")
+	programFiles := os.Getenv("ProgramFiles")
+	programFilesX86 := os.Getenv("ProgramFiles(x86)")
+	var dirs []string
+	switch exe {
+	case "chrome.exe":
+		dirs = []string{programFiles + `\Google\Chrome\Application`, programFilesX86 + `\Google\Chrome\Application`, local + `\Google\Chrome\Application`}
+	case "msedge.exe":
+		dirs = []string{programFilesX86 + `\Microsoft\Edge\Application`, programFiles + `\Microsoft\Edge\Application`}
+	case "brave.exe":
+		dirs = []string{programFiles + `\BraveSoftware\Brave-Browser\Application`, local + `\BraveSoftware\Brave-Browser\Application`}
+	default:
+		return "", false
+	}
+	for _, d := range dirs {
+		if d == "" {
+			continue
+		}
+		p := d + `\` + exe
+		if _, err := os.Stat(p); err == nil {
+			return p, true
+		}
+	}
+	return "", false
 }
 
 func (a *app) InstallPresence(ctx context.Context, id string) (*store.Installed, error) {

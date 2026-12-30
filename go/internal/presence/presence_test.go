@@ -115,6 +115,92 @@ func TestToDiscordSmallImage(t *testing.T) {
 	}
 }
 
+func TestToDiscordBrowsingOmitsStateAndSmallImage(t *testing.T) {
+	// Manifest shaped like the shipped ones: browsing defaults only — no
+	// small_image_key, so browsing screens never get a small image.
+	const browsingManifest = `{
+	  "id": "reanime",
+	  "name": "Re:ANIME",
+	  "version": "1.0.1",
+	  "match": { "plugin": "reanime", "hosts": ["reanime.cz"] },
+	  "defaults": {
+	    "details": "Browsing Re:ANIME",
+	    "large_image_key": "https://example.com/app-logo.png",
+	    "large_image_text": "Tadaima"
+	  }
+	}`
+	e := newEngine(t)
+	if _, err := e.Install([]byte(browsingManifest), ""); err != nil {
+		t.Fatal(err)
+	}
+	m := e.Resolve(Envelope{Activity: Activity{Plugin: "reanime"}})
+
+	// Browsing screen: Watching type, a single text line, the app logo and
+	// no small image.
+	a := Activity{
+		Type:          3,
+		Details:        "Browsing Anime Details",
+		LargeImageKey: "https://example.com/app-logo.png",
+		LargeImageText: "JUJUTSU KAISEN",
+	}
+	out := e.ToDiscord(a, m)
+	if _, has := out["state"]; has {
+		t.Fatalf("browsing activity should not carry a state line: %v", out)
+	}
+	assets := out["assets"].(map[string]any)
+	if _, has := assets["small_image"]; has {
+		t.Fatalf("browsing activity should not show a small image: %v", assets)
+	}
+	if assets["large_image"] != "https://example.com/app-logo.png" {
+		t.Fatalf("large_image = %v", assets["large_image"])
+	}
+	if assets["large_text"] != "JUJUTSU KAISEN" {
+		t.Fatalf("large_text = %v", assets["large_text"])
+	}
+
+	// A Watching-type activity without a small image never touches the
+	// cover cache (only playback presences carry covers).
+	cached := e.resolveCover(a, "https://cdn.example/cover.jpg", "")
+	if cached != "https://cdn.example/cover.jpg" {
+		t.Fatalf("browsing image unexpectedly resolved: %v", cached)
+	}
+	if len(e.covers) != 0 {
+		t.Fatalf("browsing activity polluted the cover cache: %v", e.covers)
+	}
+}
+
+func TestToDiscordPlaybackCoverCache(t *testing.T) {
+	e := newEngine(t)
+	if _, err := e.Install([]byte(manifest), ""); err != nil {
+		t.Fatal(err)
+	}
+	m := e.Resolve(Envelope{Activity: Activity{Plugin: "reanime"}})
+
+	// Playback: episode title as the title line, anime title on the big
+	// image text, site mark as the small image.
+	playback := func(large string) Activity {
+		return Activity{
+			Type:           3,
+			Details:        "Global Training",
+			State:          "Episode 12",
+			LargeImageKey:  large,
+			LargeImageText: "Dragon Ball Z",
+			SmallImageKey:  "https://example.com/site.png",
+			SmallImageText: "Re:ANIME",
+		}
+	}
+	e.ToDiscord(playback("https://cdn.anilist/real-cover.jpg"), m)
+	// The SPA briefly loses the cover: the cached one must come back.
+	out := e.ToDiscord(playback(""), m)
+	assets := out["assets"].(map[string]any)
+	if assets["large_image"] != "https://cdn.anilist/real-cover.jpg" {
+		t.Fatalf("cached cover not reused: %v", assets["large_image"])
+	}
+	if assets["large_text"] != "Dragon Ball Z" {
+		t.Fatalf("large_text = %v", assets["large_text"])
+	}
+}
+
 func TestDisabledPresenceIgnored(t *testing.T) {
 	e := newEngine(t)
 	if _, err := e.Install([]byte(manifest), ""); err != nil {

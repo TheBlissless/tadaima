@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tadaima",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Discord Rich Presence for the websites you install from the Tadaima dashboard.",
   "icons": {
     "16": "icons/icon16.png",
@@ -13,8 +13,7 @@
     "default_title": "Tadaima — click to open the dashboard"
   },
   "background": {
-    "service_worker": "background.js",
-    "scripts": ["background.js"]
+    "service_worker": "background.js"
   },
   "permissions": [
     "storage",
@@ -40,7 +39,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "tadaima@tadaima",
-      "strict_min_version": "115.0",
+      "strict_min_version": "121.0",
       "data_collection_permissions": {
         "required": ["none"]
       }

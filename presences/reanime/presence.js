@@ -18,10 +18,13 @@
   window.__TADAIMA_PRESENCE_REANIME__ = true;
 
   const PLUGIN = 'reanime';
-  // The Re:ANIME mark (this repo), used for browsing screens and as the
-  // small "website" image on watch pages.
+  // The Re:ANIME mark (this repo) — the small "website" image on watch pages.
   const REANIME_LOGO =
     'https://cdn.jsdelivr.net/gh/TheBlissless/tadaima@main/presences/reanime/icon128.png';
+  // The Tadaima app logo — the big image on every browsing screen (watch
+  // pages use the anime cover instead).
+  const TADAIMA_LOGO =
+    'https://cdn.jsdelivr.net/gh/TheBlissless/tadaima@main/extension/icons/icon128.png';
 
   const TICK_MS = 2000; // regular re-evaluation (SPA changes, late video)
   const RESEND_MS = 20000; // force resend so a restarted bridge catches up
@@ -58,7 +61,7 @@
   }
 
   function browseSection(path) {
-    if (path === '/' || path === '' || path === '/home') return 'Home';
+    if (path === '/' || path === '' || path === '/home') return 'Homepage';
     if (path.startsWith('/schedule')) return 'Schedule';
     if (path.startsWith('/community')) return 'Community';
     if (path.startsWith('/news')) return 'News';
@@ -69,7 +72,7 @@
     if (path.startsWith('/profile')) return 'Profile';
     if (path.startsWith('/support')) return 'Support';
     if (path.startsWith('/guides') || path.startsWith('/guidelines')) return 'Guides';
-    return 'Exploring';
+    return '';
   }
 
   /* ── Metadata extraction ────────────────────────────────── */
@@ -231,7 +234,13 @@
     return null;
   }
 
-  /* ── Activity building (the episode design, like Miruro) ── */
+  /* ── Activity building ─────────────────────────────────── */
+  //
+  // Every screen is a Watching activity with a single line of text under
+  // the header. Watch pages title with the episode (the anime title rides
+  // on the big image); browsing screens (homepage, details, search, the
+  // rest) show the Tadaima app logo as the big image and no small image —
+  // the site mark is only the small corner image on watch pages.
 
   function buildActivity() {
     const kind = getPageKind();
@@ -246,22 +255,26 @@
       const timing = getVideoTiming();
       const paused = !!(timing && timing.paused);
 
-      let state = episodeNumber ? `Episode ${episodeNumber}` : 'Watching Episode';
-      if (paused) state += ' (Paused)';
+      // The title line is the episode; the anime title lives on the big
+      // image. Re:ANIME does not expose separate episode titles, so the
+      // episode number is the title here.
+      let details = episodeNumber ? `Episode ${episodeNumber}` : animeName || 'Re:ANIME';
+      let state = '';
+      if (paused) details += ' (Paused)';
 
       const payload = {
         clear: false,
         plugin: 'reanime',
         type: 3, // Watching
-        details: animeName || 'Re:ANIME',
+        details,
         state,
         largeImageKey: getLargeImageUrl() || REANIME_LOGO,
         largeImageText: animeName || 'Re:ANIME',
         // The anime cover is the large image; the Re:ANIME mark rides along
-        // as the small image in the corner.
+        // as the small image in the corner — playback only.
         smallImageKey: REANIME_LOGO,
         smallImageText: 'Re:ANIME',
-        statusDisplayType: 2 // member list shows the anime name
+        statusDisplayType: 1 // member list shows the episode line
       };
 
       if (timing && !paused && timing.duration > 0) {
@@ -280,11 +293,10 @@
       return {
         clear: false,
         plugin: 'reanime',
-        type: 0, // Playing (browsing)
-        details: animeName || 'Re:ANIME',
-        state: 'Browsing Anime Details',
-        largeImageKey: getLargeImageUrl() || REANIME_LOGO,
-        largeImageText: animeName || 'Re:ANIME',
+        type: 3, // Watching — browsing screens are watching activities too
+        details: 'Browsing Anime Details',
+        largeImageKey: TADAIMA_LOGO,
+        largeImageText: animeName || 'Tadaima',
         startTimestamp: browseStartedAt
       };
     }
@@ -296,11 +308,10 @@
       return {
         clear: false,
         plugin: 'reanime',
-        type: 0,
-        details: 'Searching Re:ANIME',
-        state: query ? `"${query}"` : 'Browsing search',
-        largeImageKey: REANIME_LOGO,
-        largeImageText: 'Re:ANIME',
+        type: 3,
+        details: query ? `Searching "${query}"` : 'Searching Re:ANIME',
+        largeImageKey: TADAIMA_LOGO,
+        largeImageText: 'Tadaima',
         startTimestamp: browseStartedAt
       };
     }
@@ -310,23 +321,22 @@
       return {
         clear: false,
         plugin: 'reanime',
-        type: 0,
+        type: 3,
         details: 'Browsing Homepage',
-        state: 'Home',
-        largeImageKey: REANIME_LOGO,
-        largeImageText: 'Re:ANIME',
+        largeImageKey: TADAIMA_LOGO,
+        largeImageText: 'Tadaima',
         startTimestamp: browseStartedAt
       };
     }
 
+    const section = browseSection(path); // 'Schedule', 'Community', … ('' when unknown)
     return {
       clear: false,
       plugin: 'reanime',
-      type: 0,
-      details: 'Browsing Re:ANIME',
-      state: browseSection(path),
-      largeImageKey: REANIME_LOGO,
-      largeImageText: 'Re:ANIME',
+      type: 3,
+      details: section ? `Browsing ${section}` : 'Browsing Re:ANIME',
+      largeImageKey: TADAIMA_LOGO,
+      largeImageText: 'Tadaima',
       startTimestamp: browseStartedAt
     };
   }

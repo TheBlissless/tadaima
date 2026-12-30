@@ -50,6 +50,7 @@ const (
 	TPM_RETURNCMD          = 0x0100
 	LR_DEFAULTCOLOR        = 0x0001
 	HKEY_CURRENT_USER      = 0x80000001
+	HKEY_LOCAL_MACHINE     = 0x80000002
 	KEY_QUERY_VALUE        = 0x0001
 	KEY_SET_VALUE          = 0x0002
 	KEY_READ               = 0x20019
@@ -197,6 +198,49 @@ func OpenURL(target string) error {
 		return callErr(err)
 	}
 	return nil
+}
+
+// OpenApp launches an executable with the given parameter string (unlike
+// OpenURL, which can only hand a single target to the default handler).
+// Used for browser URLs such as chrome://extensions that no web page can
+// open and no OS protocol handler exists for.
+func OpenApp(target, params string) error {
+	r, _, err := procShellExecuteW.Call(0, uintptr(unsafe.Pointer(UTF16("open"))),
+		uintptr(unsafe.Pointer(UTF16(target))), uintptr(unsafe.Pointer(UTF16(params))), 0, SW_SHOWNORMAL)
+	if r <= 32 {
+		return callErr(err)
+	}
+	return nil
+}
+
+// AppPath resolves an executable through the App Paths registry
+// (e.g. "chrome.exe" -> "C:\Program Files\Google\Chrome\Application\chrome.exe").
+// Chrome, Edge and Brave all register there; HKCU (per-user installs) wins.
+func AppPath(exe string) (string, bool) {
+	const subkey = `Software\Microsoft\Windows\CurrentVersion\App Paths`
+	roots := []uintptr{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE}
+	for _, root := range roots {
+		var key uintptr
+		r, _, _ := procRegOpenKeyExW.Call(root, uintptr(unsafe.Pointer(UTF16(subkey+`\`+exe))),
+			0, KEY_QUERY_VALUE, uintptr(unsafe.Pointer(&key)))
+		if r != 0 {
+			continue
+		}
+		buf := make([]uint16, 1024)
+		n := uint32(len(buf))
+		var typ uint32
+		r, _, _ = procRegQueryValueExW.Call(key, uintptr(unsafe.Pointer(UTF16(""))), 0,
+			uintptr(unsafe.Pointer(&typ)), uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)))
+		procRegCloseKey.Call(key)
+		if r != 0 || n == 0 {
+			continue
+		}
+		p := syscall.UTF16ToString(buf[:n/2])
+		if p != "" {
+			return p, true
+		}
+	}
+	return "", false
 }
 
 // MessageModal shows a small informational Win32 dialog.

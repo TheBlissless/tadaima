@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tadaima — Dashboard</title>
+<link rel="icon" type="image/png" href="/app-icon.png">
 <style>
 :root{--bg:#1e1f22;--panel:#2b2d31;--panel2:#313338;--text:#f2f3f5;--muted:#949ba4;--accent:#5865f2;--green:#23a55a;--red:#f23f43;--line:rgba(255,255,255,.07)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI",system-ui,sans-serif;padding:28px 16px}
 main{max-width:760px;margin:0 auto}
 header{display:flex;align-items:center;gap:12px;margin-bottom:20px}
-.logo{width:36px;height:36px;border-radius:10px;background:var(--accent);display:grid;place-items:center;font-weight:700;font-size:15px}
+.logo{width:36px;height:36px;border-radius:10px;display:block;flex:none}
 h1{font-size:20px;margin:0} .sub{color:var(--muted);font-size:12px}
 section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:14px}
 h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 12px}
@@ -45,7 +46,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px}
 <body>
 <main>
 <header>
-  <div class="logo">t</div>
+  <img class="logo" src="/app-icon.png" alt="Tadaima">
   <div><h1>Tadaima</h1><div class="sub" id="version">Discord Rich Presence host</div></div>
   <div style="margin-left:auto" id="discordPill" class="pill off"><span class="dot"></span>Discord offline</div>
 </header>
@@ -123,6 +124,7 @@ async function refresh() {
 
 /* ── Browser extension (one universal extension, presences are files) ── */
 function renderExtension() {
+  if (!state) return; // the catalog can finish loading before /status
   const ext = state.extension || {};
   const b = ext.browser || {};
   const actions = $('extensionActions'); actions.innerHTML = '';
@@ -137,20 +139,34 @@ function renderExtension() {
   const badges =
     (b.loaded ? '<span class="badge ok">connected in browser</span>' : '<span class="badge warn">waiting for browser</span>');
   $('extensionInfo').innerHTML =
-    '<b style="font-size:13px">Tadaima ' + (b.version ? 'v' + esc(b.version) : '') + '</b>' + badges +
-    '<small><code>' + esc(ext.folder || '') + '</code></small>';
+    '<b style="font-size:13px">Tadaima extension' + (b.version ? ' v' + esc(b.version) : '') + '</b>' + badges +
+    '<small>Tadaima v' + esc(state.version || '') + ' · <code>' + esc(ext.folder || '') + '</code></small>';
   const open = document.createElement('button');
   open.textContent = 'Open folder';
   open.onclick = () => api('/api/extension/folder').then(r => { if (!r.ok) $('extensionMsg').textContent = r.error || 'Could not open folder'; });
   actions.appendChild(open);
-  if (!b.loaded) {
-    const chromeBtn = document.createElement('button');
-    chromeBtn.textContent = 'Open chrome://extensions';
-    chromeBtn.title = 'Needs the Tadaima extension already loaded in this browser';
-    chromeBtn.disabled = !extensionId();
-    chromeBtn.onclick = openChromeExtensions;
-    actions.appendChild(chromeBtn);
+  const chromeBtn = document.createElement('button');
+  chromeBtn.textContent = 'Open chrome://extensions';
+  chromeBtn.onclick = openChromeExtensions;
+  actions.appendChild(chromeBtn);
+  const catExt = (catalog && catalog.extension) || {};
+  if (catExt.version && b.loaded && b.version && catExt.version !== b.version) {
+    const up = document.createElement('button');
+    up.className = 'primary';
+    up.textContent = 'Update to v' + catExt.version;
+    up.title = 'Re-downloads the extension files into the managed folder';
+    up.onclick = updateExtension;
+    actions.appendChild(up);
   }
+}
+async function updateExtension() {
+  $('extensionMsg').textContent = 'Downloading the extension update…';
+  try {
+    const r = await api('/api/extension/setup');
+    if (!r.ok) { $('extensionMsg').textContent = r.error || 'Update failed'; return; }
+    $('extensionMsg').textContent = 'Extension files updated — the browser reloads unpacked extensions automatically; otherwise hit ↻ on chrome://extensions.';
+    await refresh(); pushRefresh();
+  } catch (e) { $('extensionMsg').textContent = 'Update failed: ' + e; }
 }
 async function setupExtension() {
   $('extensionMsg').textContent = 'Downloading the Tadaima browser extension…';
@@ -184,10 +200,9 @@ function showExtensionHelp() {
   $('openExtFolderBtn').onclick = () => api('/api/extension/folder');
   $('copyFolderBtn').onclick = () => navigator.clipboard && navigator.clipboard.writeText(folder);
   $('openChromeExtBtn').onclick = openChromeExtensions;
-  updateChromeExtButton();
 }
-// chrome:// pages cannot be opened by a regular web page — ask the loaded
-// Tadaima extension to open it for us via externally_connectable.
+// The loaded Tadaima extension (if any) — the dashboard can talk to it via
+// externally_connectable because it is served from 127.0.0.1.
 function extensionId() {
   const ext = (state && state.extension) || {};
   return (ext.browser && ext.browser.loaded && ext.browser.extension_id) || '';
@@ -201,18 +216,28 @@ function pushRefresh() {
     chrome.runtime.sendMessage(id, {type: 'TADAIMA_REFRESH'}, () => { void chrome.runtime.lastError; });
   } catch (_) {}
 }
+// chrome:// pages cannot be opened by a regular web page. Prefer asking the
+// loaded Tadaima extension (opens the right browser); otherwise the host
+// launches the browser executable directly.
 function openChromeExtensions() {
   const id = extensionId();
-  if (!id || typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage) return;
-  try {
-    chrome.runtime.sendMessage(id, {type: 'TADAIMA_OPEN_EXTENSIONS'}, () => { void chrome.runtime.lastError; });
-  } catch (_) {}
+  if (id && typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+    try {
+      let answered = false;
+      chrome.runtime.sendMessage(id, {type: 'TADAIMA_OPEN_EXTENSIONS'}, () => {
+        answered = true;
+        if (chrome.runtime.lastError) openChromeViaHost();
+      });
+      setTimeout(() => { if (!answered) openChromeViaHost(); }, 1500);
+      return;
+    } catch (_) {}
+  }
+  openChromeViaHost();
 }
-function updateChromeExtButton() {
-  const btn = $('openChromeExtBtn');
-  if (!btn) return;
-  btn.disabled = !extensionId();
-  btn.title = btn.disabled ? 'Needs the Tadaima extension already loaded in this browser' : '';
+function openChromeViaHost() {
+  api('/api/extension/chrome').then(r => {
+    if (!r.ok) $('extensionMsg').textContent = r.error || 'Could not open the extensions page';
+  });
 }
 
 /* ── Installed presences ── */
@@ -301,14 +326,19 @@ $('checkUpdateBtn').onclick = () => { $('actionMsg').textContent = 'Checking Git
   refresh();
 }); };
 $('installUpdateBtn').onclick = () => { $('actionMsg').textContent = 'Installing update…'; api('/api/update', {apply:true}).then(()=>$('actionMsg').textContent='Restarting Tadaima…'); };
-$('loadCatalogBtn').onclick = () => api('/api/store/catalog').then(r => {
-  catalog = r.catalog || null;
-  $('storeMsg').textContent = r.ok ? 'Catalog loaded' : (r.error || 'Could not load catalog');
-  renderCatalog();
-});
+$('loadCatalogBtn').onclick = () => loadCatalog(true);
+function loadCatalog(verbose) {
+  api('/api/store/catalog').then(r => {
+    catalog = r.catalog || null;
+    if (verbose) $('storeMsg').textContent = r.ok ? 'Catalog loaded' : (r.error || 'Could not load catalog');
+    renderCatalog();
+    renderExtension(); // the update button compares against the catalog's extension version
+  });
+}
 $('viewLogBtn').onclick = () => api('/api/log');
 $('exitBtn').onclick = () => api('/api/exit').then(()=>$('actionMsg').textContent='Tadaima is exiting…');
 refresh();
+loadCatalog(false); // silent — powers the extension "Update to vX" button
 setInterval(refresh, 3000);
 </script>
 </body>
