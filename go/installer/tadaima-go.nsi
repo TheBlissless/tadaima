@@ -36,13 +36,21 @@ Section "Tadaima (required)" SEC_MAIN
   SectionIn RO
   SetOutPath "$INSTDIR"
 
-  ; Stop a running copy so files can be replaced cleanly.
+  ; Stop a running copy so files can be replaced cleanly — a running
+  ; executable cannot be opened for writing, so the install would fail.
+  ; Ask first (a clean exit also removes the tray icon), give it a moment,
+  ; then force whatever is left before overwriting.
   ExecWait '"$SYSDIR\taskkill.exe" /IM tadaima.exe' $0
+  Sleep 700
+  ExecWait '"$SYSDIR\taskkill.exe" /F /IM tadaima.exe' $0
   Sleep 300
 
   ; Migrate: remove the predecessor "mrpc" install if present (its autostart
   ; entry would otherwise point at a deleted executable).
   ExecWait '"$SYSDIR\taskkill.exe" /IM mrpc.exe' $0
+  Sleep 300
+  ExecWait '"$SYSDIR\taskkill.exe" /F /IM mrpc.exe' $0
+  Sleep 300
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "mrpc"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\mrpc"
   RMDir /r "$LOCALAPPDATA\Programs\mrpc"
@@ -109,6 +117,8 @@ Section "Uninstall"
   Delete "$INSTDIR\tadaima.log.2"
   Delete "$INSTDIR\uninstall.exe"
   RmDir /r "$INSTDIR\plugins"
+  RmDir /r "$INSTDIR\presences"
+  RmDir /r "$INSTDIR\browser-extension"
   RmDir /r "$INSTDIR\.update"
   RmDir "$INSTDIR"
 SectionEnd
