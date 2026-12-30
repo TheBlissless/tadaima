@@ -170,7 +170,8 @@ function renderCatalog() {
     const inst = extById(item.id);
     const c = document.createElement('div'); c.className = 'card';
     const info = document.createElement('div');
-    info.innerHTML = '<b>' + esc(item.name) + '</b>' +
+    const firefox = item.firefox && item.firefox.addon_id;
+    info.innerHTML = '<b>' + esc(item.name) + (firefox ? '<span class="badge">Firefox · silent install</span>' : '') + '</b>' +
       '<small>' + esc(item.description || item.id) + '</small>' +
       '<small>v' + esc(item.version) + (item.hosts && item.hosts.length ? ' · ' + esc(item.hosts.join(', ')) : '') + '</small>';
     const act = document.createElement('div'); act.className = 'actions';
@@ -200,7 +201,12 @@ async function installExtension(item) {
 }
 function showInstallHelp(folder, item) {
   const h = $('installHelp'); h.style.display = 'block';
+  const firefox = item.firefox && item.firefox.addon_id;
   h.innerHTML =
+    (firefox
+      ? '<div style="margin-bottom:8px"><b>Firefox:</b> ' + esc(item.name) +
+        ' installs itself the next time Firefox starts — and updates itself there too. Nothing to do.</div>'
+      : '') +
     '<b>Load ' + esc(item.name) + ' in Chrome</b> — Chrome only allows unpacked extensions to be loaded by hand:' +
     '<ol>' +
     '<li>Open <code>chrome://extensions</code> (button below or type it in the address bar) and turn on <b>Developer mode</b>.</li>' +

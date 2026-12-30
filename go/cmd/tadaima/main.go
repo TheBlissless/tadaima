@@ -127,6 +127,9 @@ func main() {
 	}
 	a.store = store.New(cfg.Get().CatalogURL, a.engine, log)
 	a.xmgr = store.NewManager(filepath.Join(dir, "extensions"), filepath.Join(dir, registryFileName), a.engine, log)
+	// Silent Firefox deployment: the ExtensionSettings policy is written to
+	// HKCU per the official GPO/ADMX template (no admin rights needed).
+	a.xmgr.Firefox = win32.FirefoxPolicyRegistry{}
 
 	a.updater = update.New(version, dir, config.Repo, updateAssetName, cfg, log, func(info update.Info) {
 		log.Trace("updater state: available=%v latest=%s updating=%v", info.UpdateAvailable, info.LatestVersion, info.Updating)

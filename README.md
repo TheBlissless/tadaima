@@ -32,13 +32,35 @@ For manual/portable use, extract `tadaima-go-windows-amd64.zip` anywhere and run
 Every supported site is a small browser extension in the same style ([`store/extensions/miruro`](store/extensions/miruro), [`store/extensions/reanime`](store/extensions/reanime)). To add one:
 
 1. Open the dashboard at `http://127.0.0.1:3721/` — or **left-click any Tadaima extension's toolbar icon**, which opens (or focuses) it.
-2. In the **Store** section, click **Load Store Catalog**, then **Install** on an extension. The host downloads the package from this repo's `store/` directory into `extensions/<id>/` and installs its presence manifest.
-3. Load it in Chrome: open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and pick the folder shown in the dashboard. This one click is the only manual step — Chrome deliberately provides no way to load an unpacked (folder) extension programmatically (see "Why is the last step manual?" below).
-4. That's it. The dashboard's **Extensions & Presences** section now shows the extension with its state — toggle it on/off, open its folder, update it (after an update, press the extension's ⟳ icon on `chrome://extensions` once), or remove it. Removing deletes the local folder, the presence manifest, and the browser extension uninstalls itself on its next check (~a minute, or instantly while you're on the site).
+2. In the **Store** section, click **Load Store Catalog**, then **Install** on an extension. The host downloads the package from this repo's `store/` directory into `extensions/<id>/`, installs its presence manifest, and — if the entry has a `firefox` section — writes the per-user Firefox policy that silently force-installs the add-on.
+3. **Firefox:** nothing left to do. The extension appears the next time Firefox starts and keeps itself updated (see "Firefox silent installs" below). **Chrome:** load the folder once — open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and pick the folder shown in the dashboard (Chrome deliberately provides no way to load an unpacked extension programmatically).
+4. That's it. The dashboard's **Extensions & Presences** section now shows the extension with its state — toggle it on/off, open its folder, update it (Firefox updates itself; in Chrome press the extension's ⟳ icon on `chrome://extensions` once), or remove it. Removing deletes the local folder, the presence manifest and the Firefox policy, and the browser extension uninstalls itself on its next check (~a minute, or instantly while you're on the site).
 
 Store extensions announce themselves to the host (dashboard shows **loaded in browser**), and the host ignores activities from disabled presences — so enable/disable is enforced in both places.
 
-### Why is the last step manual?
+### Firefox silent installs
+
+Firefox is the one browser that still allows fully automated, free extension installs, and Tadaima uses it:
+
+- The extension code is **cross-browser**: each `manifest.json` declares both `background.service_worker` (Chrome) and `background.scripts` (Firefox event page; Chrome 121+ ignores it) plus a `browser_specific_settings.gecko.id`, so the same folder runs in both browsers.
+- Installing from the dashboard writes the enterprise **ExtensionSettings** policy — `HKCU\Software\Policies\Mozilla\Firefox\ExtensionSettings` (REG_MULTI_SZ), exactly the value the official GPO/ADMX template writes, per-user, no admin rights. Entries look like:
+
+```json
+{"reanime@tadaima":{"installation_mode":"force_installed","install_url":"https://raw.githubusercontent.com/TheBlissless/tadaima/main/store/firefox/reanime.xpi"}}
+```
+
+- Firefox reads the policy on startup, downloads the XPI from `install_url`, installs it silently, and **re-checks the URL for updates and re-installs it if removed**. Only Mozilla-signed XPIs are accepted, which is why each release must be signed once (free, unlisted — see below). The host only ever touches its own entries in the value; anything else already in there (e.g. a corporate policy) is preserved verbatim, and removing the extension from the dashboard removes its policy entry first so Firefox stops re-installing it.
+
+**Releasing an extension update (the only manual step, ~2 minutes):** the signed XPI must be rebuilt whenever an extension changes.
+
+1. Build the XPI from the extension folder (Windows 10+ ships `tar.exe`):
+   ```powershell
+   tar.exe -a -c -f store\firefox\reanime.xpi -C store\extensions\reanime .
+   ```
+2. Sign it at [addons.mozilla.org](https://addons.mozilla.org/developers/) (free account): **Manage My Submissions → Submit a New Add-on → On this site (unlisted)**, upload the XPI, and download the **signed** XPI. Or automate it with [web-ext](https://github.com/mozilla/web-ext): `web-ext sign --api-key=… --api-secret=… --channel=unlisted --source-dir store\extensions\reanime --artifacts-dir store\firefox`.
+3. Replace `store/firefox/<id>.xpi` in the repo (stable filename — the catalog's `install_url` never changes) and push. Firefox picks the new version up on its own.
+
+### Why is the Chrome step still manual?
 
 Chrome intentionally closed every programmatic path for installing local extensions:
 
@@ -46,7 +68,7 @@ Chrome intentionally closed every programmatic path for installing local extensi
 - The `--load-extension` command-line flag was **removed from branded Chrome builds in Chrome 137** (mid-2025); it now only works in Chromium-for-Testing builds.
 - There is no `chrome.*` API for installing extensions, and web pages cannot open `chrome://` pages (which is why the dashboard asks an already-loaded extension to open `chrome://extensions` for it).
 
-The only fully-automated alternative is publishing to the **Chrome Web Store** (an *unlisted* extension still installs with one "Add to Chrome" click from a link your dashboard can open, and gets auto-updates). For a personal project, the one-time **Load unpacked** click per extension is the simplest compliant option — everything before and after it is automated by the dashboard.
+The only fully-automated alternative is publishing to the **Chrome Web Store** ($5 one-time; an *unlisted* extension installs with one "Add to Chrome" click from a link the dashboard can open). For Chrome users, the one-time **Load unpacked** click per extension is the free option — everything before and after it is automated by the dashboard.
 
 ### Multi-tab behavior
 
@@ -65,6 +87,10 @@ With several site tabs open, only the **most recently opened/focused tab** drive
   "description": "…",
   "hosts": ["example.com"],
   "path": "store/extensions/example",
+  "firefox": {
+    "addon_id": "example@tadaima",
+    "install_url": "https://raw.githubusercontent.com/TheBlissless/tadaima/main/store/firefox/example.xpi"
+  },
   "presence": {
     "id": "example",
     "name": "Example",

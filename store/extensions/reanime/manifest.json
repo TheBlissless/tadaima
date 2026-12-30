@@ -13,7 +13,14 @@
     "default_title": "Re:ANIME Discord RPC — click to open the Tadaima dashboard"
   },
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "reanime@tadaima",
+      "strict_min_version": "115.0"
+    }
   },
   "permissions": [
     "storage",

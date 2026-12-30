@@ -36,12 +36,14 @@ const (
 
 // Installed is one extension folder materialised from the store catalog.
 type Installed struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Version     string    `json:"version"`
-	Folder      string    `json:"folder"`
-	Hosts       []string  `json:"hosts,omitempty"`
-	InstalledAt time.Time `json:"installed_at"`
+	ID                string    `json:"id"`
+	Name              string    `json:"name"`
+	Version           string    `json:"version"`
+	Folder            string    `json:"folder"`
+	Hosts             []string  `json:"hosts,omitempty"`
+	FirefoxAddonID    string    `json:"firefox_addon_id,omitempty"`
+	FirefoxInstallURL string    `json:"firefox_install_url,omitempty"`
+	InstalledAt       time.Time `json:"installed_at"`
 }
 
 // tombstone marks an extension that was removed from the dashboard; a loaded
@@ -109,6 +111,10 @@ type Manager struct {
 	http    *http.Client
 	log     *logx.Logger
 
+	// Firefox, when set, receives the ExtensionSettings policy updates that
+	// silently deploy extensions into the user's Firefox.
+	Firefox FirefoxRegistry
+
 	installed map[string]Installed
 	removed   map[string]tombstone
 
@@ -131,6 +137,29 @@ func NewManager(dir, regPath string, engine *presence.Engine, log *logx.Logger) 
 	}
 	m.load()
 	return m
+}
+
+// applyFirefoxPolicy writes (or removes) one add-on's entry in the per-user
+// Firefox ExtensionSettings policy, preserving foreign entries.
+func (m *Manager) applyFirefoxPolicy(addonID, installURL string) error {
+	if m.Firefox == nil || addonID == "" {
+		return nil
+	}
+	existing, err := m.Firefox.ReadExtensionSettings()
+	if err != nil {
+		return fmt.Errorf("read Firefox policy: %w", err)
+	}
+	var lines []string
+	if installURL == "" {
+		lines = removeFirefoxPolicyLines(existing, addonID)
+	} else {
+		lines = mergeFirefoxPolicyLines(existing, addonID, installURL)
+	}
+	if err := m.Firefox.WriteExtensionSettings(lines); err != nil {
+		return fmt.Errorf("write Firefox policy: %w", err)
+	}
+	m.log.Info("Firefox ExtensionSettings policy updated for %s", addonID)
+	return nil
 }
 
 func (m *Manager) load() {
@@ -270,15 +299,30 @@ func (m *Manager) InstallExtension(ctx context.Context, cat *Catalog, item Exten
 		}
 	}
 
+	// 4. Silent Firefox deployment via the per-user ExtensionSettings policy.
+	var addonID, installURL string
+	if err := validateFirefoxSpec(item.Firefox); err != nil {
+		return nil, fmt.Errorf("invalid firefox spec: %w", err)
+	}
+	if item.Firefox != nil {
+		addonID = strings.TrimSpace(item.Firefox.AddonID)
+		installURL = item.Firefox.InstallURL
+		if err := m.applyFirefoxPolicy(addonID, installURL); err != nil {
+			return nil, err
+		}
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec := Installed{
-		ID:          id,
-		Name:        item.Name,
-		Version:     item.Version,
-		Folder:      folder,
-		Hosts:       item.Hosts,
-		InstalledAt: time.Now(),
+		ID:                id,
+		Name:              item.Name,
+		Version:           item.Version,
+		Folder:            folder,
+		Hosts:             item.Hosts,
+		FirefoxAddonID:    addonID,
+		FirefoxInstallURL: installURL,
+		InstalledAt:       time.Now(),
 	}
 	if rec.Name == "" {
 		rec.Name = id
@@ -293,8 +337,9 @@ func (m *Manager) InstallExtension(ctx context.Context, cat *Catalog, item Exten
 }
 
 // RemoveExtension deletes the folder and registry entry for an extension,
-// removes its presence manifest (unless built-in), and tombstones it so a
-// loaded browser extension uninstalls itself from the browser.
+// removes its presence manifest, drops its Firefox policy (so a force-
+// installed add-on stops being re-installed), and tombstones it so a loaded
+// browser extension uninstalls itself from the browser.
 func (m *Manager) RemoveExtension(id string) error {
 	id = strings.ToLower(strings.TrimSpace(id))
 	m.log.Enter(id)
@@ -304,6 +349,13 @@ func (m *Manager) RemoveExtension(id string) error {
 	rec, ok := m.installed[id]
 	if !ok {
 		return fmt.Errorf("unknown extension %q", id)
+	}
+	if rec.FirefoxAddonID != "" {
+		if err := m.applyFirefoxPolicy(rec.FirefoxAddonID, ""); err != nil {
+			// The policy must be gone before the tombstone tells the add-on
+			// to uninstall itself, or Firefox would just re-install it.
+			return err
+		}
 	}
 	if err := os.RemoveAll(rec.Folder); err != nil {
 		return err

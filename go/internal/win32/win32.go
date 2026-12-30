@@ -53,7 +53,9 @@ const (
 	KEY_QUERY_VALUE        = 0x0001
 	KEY_SET_VALUE          = 0x0002
 	KEY_READ               = 0x20019
+	KEY_WRITE              = 0x20006
 	REG_SZ                 = 1
+	REG_MULTI_SZ           = 7
 )
 
 var (
@@ -90,6 +92,7 @@ var (
 	procShellNotifyIconW        = shell32.NewProc("Shell_NotifyIconW")
 	procShellExecuteW           = shell32.NewProc("ShellExecuteW")
 	procRegOpenKeyExW           = advapi32.NewProc("RegOpenKeyExW")
+	procRegCreateKeyExW         = advapi32.NewProc("RegCreateKeyExW")
 	procRegSetValueExW          = advapi32.NewProc("RegSetValueExW")
 	procRegQueryValueExW        = advapi32.NewProc("RegQueryValueExW")
 	procRegDeleteValueW         = advapi32.NewProc("RegDeleteValueW")

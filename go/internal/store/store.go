@@ -43,7 +43,17 @@ type ExtensionItem struct {
 	Path        string          `json:"path,omitempty"`     // repo-relative dir, joined with catalog raw_base
 	BaseURL     string          `json:"base_url,omitempty"` // explicit HTTPS dir URL, overrides path
 	Presence    json.RawMessage `json:"presence,omitempty"` // host-side presence manifest to install
+	Firefox     *FirefoxSpec    `json:"firefox,omitempty"`  // silent install via Firefox policy
 	SourceURL   string          `json:"source_url,omitempty"`
+}
+
+// FirefoxSpec describes how an extension is silently deployed to Firefox:
+// a Mozilla-signed (unlisted AMO) XPI at a stable HTTPS URL, force-installed
+// through the per-user ExtensionSettings policy. Firefox then installs,
+// updates and re-installs it on its own.
+type FirefoxSpec struct {
+	AddonID    string `json:"addon_id"`
+	InstallURL string `json:"install_url"`
 }
 
 // Item is a v1 catalog entry: a presence manifest only.

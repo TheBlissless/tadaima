@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"tadaima/internal/logx"
@@ -106,6 +107,9 @@ func TestManagerInstallRemoveFlow(t *testing.T) {
 	}
 	m := NewManager(filepath.Join(dir, "extensions"), filepath.Join(dir, "extensions.json"), engine, testLogger(t))
 	m.http = srv.Client() // trust the test TLS cert
+	// in-memory Firefox policy registry
+	fakeFF := &fakeFirefoxRegistry{}
+	m.Firefox = fakeFF
 
 	presenceManifest := json.RawMessage(`{
 		"id": "reanime", "name": "Re:ANIME", "version": "1.0.0",
@@ -113,9 +117,13 @@ func TestManagerInstallRemoveFlow(t *testing.T) {
 		"defaults": {"details": "Browsing Re:ANIME"}
 	}`)
 	cat := &Catalog{
-		Version:    2,
-		RawBase:    srv.URL, // httptest URLs are https
-		Extensions: []ExtensionItem{{ID: "Reanime", Name: "Re:ANIME", Version: "1.0.0", Path: "", BaseURL: srv.URL, Presence: presenceManifest, Hosts: []string{"reanime.cz"}}},
+		Version: 2,
+		RawBase: srv.URL, // httptest URLs are https
+		Extensions: []ExtensionItem{{
+			ID: "Reanime", Name: "Re:ANIME", Version: "1.0.0", Path: "", BaseURL: srv.URL,
+			Presence: presenceManifest, Hosts: []string{"reanime.cz"},
+			Firefox: &FirefoxSpec{AddonID: "reanime@tadaima", InstallURL: "https://example.com/reanime.xpi"},
+		}},
 	}
 	item := cat.Extensions[0]
 
@@ -154,6 +162,15 @@ func TestManagerInstallRemoveFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// 3b. Firefox policy written, foreign entries preserved.
+	policy := strings.Join(fakeFF.lines, "\n")
+	if !strings.Contains(policy, `"reanime@tadaima":{"installation_mode":"force_installed"`) ||
+		!strings.Contains(policy, "https://example.com/reanime.xpi") {
+		t.Fatalf("firefox policy lines = %v", fakeFF.lines)
+	}
+	if !strings.Contains(policy, "corporate@other") {
+		t.Fatalf("foreign policy entry was dropped: %v", fakeFF.lines)
+	}
 	// 4. Register → loaded in browser view.
 	if s := m.Register(Registration{ID: "reanime", Version: "1.0.0", ExtensionID: "abc"}); !s.Managed {
 		t.Fatalf("register self = %+v", s)
@@ -172,9 +189,14 @@ func TestManagerInstallRemoveFlow(t *testing.T) {
 		t.Fatalf("view = %+v", view)
 	}
 
-	// 5. Remove → folder gone, presence gone, tombstone active.
+	// 5. Remove → folder gone, presence gone, policy gone, tombstone active.
 	if err := m.RemoveExtension("reanime"); err != nil {
 		t.Fatal(err)
+	}
+	for _, l := range fakeFF.lines {
+		if strings.Contains(l, "reanime@tadaima") {
+			t.Fatalf("firefox policy entry survived removal: %v", fakeFF.lines)
+		}
 	}
 	if _, err := os.Stat(inst.Folder); !os.IsNotExist(err) {
 		t.Fatal("folder still present after remove")
@@ -212,5 +234,67 @@ func TestResolveBaseURL(t *testing.T) {
 	}
 	if _, err := resolveBaseURL(cat, ExtensionItem{BaseURL: "http://insecure"}); err == nil {
 		t.Fatal("http base should be rejected")
+	}
+}
+
+// fakeFirefoxRegistry stands in for the win32 registry in tests. It starts
+// with one foreign (corporate) entry that must survive every change.
+type fakeFirefoxRegistry struct{ lines []string }
+
+func (f *fakeFirefoxRegistry) init() {
+	if f.lines == nil {
+		f.lines = []string{`{"corporate@other":{"installation_mode":"force_installed","install_url":"https://corp/x.xpi"}}`}
+	}
+}
+
+func (f *fakeFirefoxRegistry) ReadExtensionSettings() ([]string, error) {
+	f.init()
+	out := make([]string, len(f.lines))
+	copy(out, f.lines)
+	return out, nil
+}
+
+func (f *fakeFirefoxRegistry) WriteExtensionSettings(lines []string) error {
+	f.lines = lines
+	return nil
+}
+
+func TestFirefoxPolicyLineMerge(t *testing.T) {
+	lines := mergeFirefoxPolicyLines(nil, "miruro@tadaima", "https://x/m.xpi")
+	if len(lines) != 1 {
+		t.Fatalf("got %v", lines)
+	}
+	lines = mergeFirefoxPolicyLines(
+		[]string{`{"corporate@other":{"installation_mode":"blocked"}}`, `{"miruro@tadaima":{"installation_mode":"force_installed","install_url":"https://old/m.xpi"}}`},
+		"miruro@tadaima", "https://new/m.xpi")
+	if len(lines) != 2 || !strings.Contains(lines[0], "corporate@other") {
+		t.Fatalf("merge did not preserve foreign entry: %v", lines)
+	}
+	if !strings.Contains(lines[1], "https://new/m.xpi") {
+		t.Fatalf("merge did not update our entry: %v", lines)
+	}
+	lines = removeFirefoxPolicyLines(lines, "miruro@tadaima")
+	if len(lines) != 1 || !strings.Contains(lines[0], "corporate@other") {
+		t.Fatalf("remove dropped foreign entry or kept ours: %v", lines)
+	}
+	// Unparseable lines are never touched.
+	lines = removeFirefoxPolicyLines([]string{"not json at all"}, "miruro@tadaima")
+	if len(lines) != 1 || lines[0] != "not json at all" {
+		t.Fatalf("unparseable line was not preserved: %v", lines)
+	}
+}
+
+func TestValidateFirefoxSpec(t *testing.T) {
+	if err := validateFirefoxSpec(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateFirefoxSpec(&FirefoxSpec{AddonID: "a@b", InstallURL: "https://x/y.xpi"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateFirefoxSpec(&FirefoxSpec{AddonID: "", InstallURL: "https://x/y.xpi"}); err == nil {
+		t.Fatal("empty addon id accepted")
+	}
+	if err := validateFirefoxSpec(&FirefoxSpec{AddonID: "a@b", InstallURL: "http://x/y.xpi"}); err == nil {
+		t.Fatal("http install_url accepted")
 	}
 }

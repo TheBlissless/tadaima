@@ -5,7 +5,7 @@
   .\build.ps1 -Version 1.0.0
 #>
 param(
-  [string]$Version = "1.0.0",
+  [string]$Version = "0.0.2",
   [switch]$SkipInstaller
 )
 
