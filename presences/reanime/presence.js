@@ -276,7 +276,7 @@
         // as the small image in the corner.
         smallImageKey: REANIME_LOGO,
         smallImageText: 'Re:ANIME',
-        statusDisplayType: 1 // member list shows the anime title
+        statusDisplayType: 2 // member list shows the details line (anime title)
       };
 
       if (timing && !paused && timing.duration > 0) {
@@ -302,6 +302,7 @@
         largeImageText: animeName || 'Re:ANIME',
         smallImageKey: REANIME_LOGO,
         smallImageText: 'Re:ANIME',
+        statusDisplayType: 2, // member list shows the details line (anime title)
         startTimestamp: browseStartedAt
       };
     }

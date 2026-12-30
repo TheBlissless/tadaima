@@ -131,6 +131,15 @@ func NewTray(title string, enabledICO, disabledICO []byte, menuProvider func() [
 	msgID, _, _ := procRegisterWindowMessageW.Call(uintptr(unsafe.Pointer(UTF16("TaskbarCreated"))))
 	t.taskbarCreatedMsg = uint32(msgID)
 
+	// If the process ever runs elevated (e.g. the installer was run as
+	// administrator), UIPI silently drops the shell's messages to our
+	// window — the icon would show but clicks would never arrive. Explicitly
+	// allow the tray callback and TaskbarCreated broadcasts through.
+	procChangeWindowMessageFilterEx.Call(hwnd, WM_TRAYICON, MSGFLT_ALLOW, 0)
+	if t.taskbarCreatedMsg != 0 {
+		procChangeWindowMessageFilterEx.Call(hwnd, uintptr(t.taskbarCreatedMsg), MSGFLT_ALLOW, 0)
+	}
+
 	t.nid = NOTIFYICONDATAW{
 		CbSize:          uint32(unsafe.Sizeof(NOTIFYICONDATAW{})),
 		Hwnd:            hwnd,

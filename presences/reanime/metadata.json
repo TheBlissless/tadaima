@@ -1,7 +1,7 @@
 {
   "id": "reanime",
   "name": "Re:ANIME",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Re:ANIME anime and episode presence",
   "match": {
     "plugin": "reanime",

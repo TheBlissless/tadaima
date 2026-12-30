@@ -3,13 +3,13 @@
   "raw_base": "https://raw.githubusercontent.com/TheBlissless/tadaima/main",
   "extension": {
     "path": "extension",
-    "version": "0.0.4"
+    "version": "0.0.5"
   },
   "presences": [
     {
       "id": "miruro",
       "name": "Miruro",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "description": "Watch-page presence with episode title, cover and playback timestamps; browsing screens show the Tadaima app logo.",
       "hosts": [
         "miruro.com",
@@ -25,7 +25,7 @@
     {
       "id": "reanime",
       "name": "Re:ANIME",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "description": "Watch-page presence with episode, cover and playback timestamps; browsing screens show the Tadaima app logo.",
       "hosts": [
         "reanime.cz",

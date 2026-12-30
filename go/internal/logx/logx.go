@@ -104,16 +104,18 @@ func (l *Logger) openFile(rotate bool) error {
 			l.file = nil
 			l.buf = nil
 		}
+		// Shift backups outward: path -> path.1 -> path.2 (oldest dropped).
 		for i := l.backups; i >= 1; i-- {
-			old := fmt.Sprintf("%s.%d", l.path, i)
-			newer := l.path
+			src := l.path
 			if i > 1 {
-				newer = fmt.Sprintf("%s.%d", l.path, i-1)
+				src = fmt.Sprintf("%s.%d", l.path, i-1)
 			}
-			if _, err := os.Stat(old); err == nil {
-				_ = os.Remove(newer)
-				_ = os.Rename(old, newer)
+			dst := fmt.Sprintf("%s.%d", l.path, i)
+			if _, err := os.Stat(src); err != nil {
+				continue
 			}
+			_ = os.Remove(dst)
+			_ = os.Rename(src, dst)
 		}
 	}
 	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)

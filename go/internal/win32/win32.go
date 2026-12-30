@@ -51,6 +51,7 @@ const (
 	MF_DISABLED            = 0x00000002
 	TPM_RIGHTBUTTON        = 0x0002
 	TPM_RETURNCMD          = 0x0100
+	MSGFLT_ALLOW           = 1
 	LR_DEFAULTCOLOR        = 0x0001
 	HKEY_CURRENT_USER      = 0x80000001
 	HKEY_LOCAL_MACHINE     = 0x80000002
@@ -93,6 +94,7 @@ var (
 	procDestroyMenu             = user32.NewProc("DestroyMenu")
 	procCreateIconFromResourceEx = user32.NewProc("CreateIconFromResourceEx")
 	procRegisterWindowMessageW  = user32.NewProc("RegisterWindowMessageW")
+	procChangeWindowMessageFilterEx = user32.NewProc("ChangeWindowMessageFilterEx")
 	procMessageBoxW             = user32.NewProc("MessageBoxW")
 	procShellNotifyIconW        = shell32.NewProc("Shell_NotifyIconW")
 	procShellExecuteW           = shell32.NewProc("ShellExecuteW")

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -24,7 +25,7 @@ import (
 )
 
 // Version is stamped at build time via -ldflags "-X main.version=...".
-var version = "0.0.4"
+var version = "0.0.5"
 
 const (
 	updateAssetName = "tadaima-go-windows-amd64.zip"
@@ -64,6 +65,13 @@ type app struct {
 }
 
 func main() {
+	// The tray's Win32 message window must be created and pumped on the
+	// same OS thread: Windows delivers a window's messages to the queue of
+	// the thread that created it, while the Go scheduler freely migrates
+	// goroutines between threads. Without pinning, the pump can end up on
+	// a different thread — the icon shows but never responds to clicks.
+	runtime.LockOSThread()
+
 	exe, err := os.Executable()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "tadaima: cannot locate executable:", err)

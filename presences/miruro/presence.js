@@ -297,7 +297,7 @@
         // as the small image in the corner.
         smallImageKey: MIRURO_LOGO,
         smallImageText: 'Miruro',
-        statusDisplayType: 1 // member list shows the anime title
+        statusDisplayType: 2 // member list shows the details line (anime title)
       };
 
       if (timing && !paused && timing.duration > 0) {
@@ -323,6 +323,7 @@
         largeImageText: animeName || 'Miruro',
         smallImageKey: MIRURO_LOGO,
         smallImageText: 'Miruro',
+        statusDisplayType: 2, // member list shows the details line (anime title)
         startTimestamp: browseStartedAt
       };
     }

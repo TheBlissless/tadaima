@@ -4,7 +4,7 @@ A tiny, dependency-free native Discord Rich Presence **host** for Windows, writt
 
 Tadaima ships **empty**. You load the small Tadaima extension into your browser **once** (one "Load unpacked" / "Load Temporary Add-on" click — no store, no fees), and after that every site presence — Miruro, Re:ANIME, anything added later — installs from the dashboard in one click and activates automatically. No new browser extensions, ever.
 
-## What is implemented (Go, v0.0.4)
+## What is implemented (Go, v0.0.5)
 
 - **Discord Rich Presence** over the real Discord named pipe (`\\?\pipe\discord-ipc-0..9`), with handshake, auto-reconnect, and clean clear on exit.
 - **Loopback bridge** on `127.0.0.1:3721` (`POST /activity`, `GET /status`, `GET /healthz`) with CORS for the extension.
@@ -91,7 +91,7 @@ Currently in the store:
 - **Miruro** — `miruro.com / miruro.tv / miruro.cx / miruro.online / miruro.to / miruro.bz`
 - **Re:ANIME** — `reanime.cz` (primary), `reanime.bz / reanime.wtf / reanime.to` (official domains, index: `reindex.to`)
 
-Both at version 1.0.3, and the extension itself is versioned with the app (0.0.4). Every screen is a **Watching** activity with exactly two text lines — the site template:
+Both at version 1.0.4, and the extension itself is versioned with the app (0.0.5). Every screen is a **Watching** activity with exactly two text lines — the site template:
 
 | Screen | Title line | Text below | Big image | Small image |
 |---|---|---|---|---|
@@ -125,7 +125,7 @@ Old `catalog_url` values from previous store layouts are migrated automatically.
 ## Build & release
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\go\scripts\build.ps1 -Version 0.0.4
+powershell -ExecutionPolicy Bypass -File .\go\scripts\build.ps1 -Version 0.0.5
 ```
 
 Outputs in `go/build/`:
