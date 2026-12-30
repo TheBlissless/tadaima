@@ -2,7 +2,7 @@
 
 A tiny, dependency-free native Discord Rich Presence **host** for Windows, written in **Go**.
 
-Tadaima is site-agnostic: browser extensions watch their site, POST the activity to `http://127.0.0.1:3721/activity`, and Tadaima forwards it to Discord over the local IPC pipe. The built-in **Miruro** presence works with the [`miruro-rpc-extension`](miruro-rpc-extension) in this repo; other sites can be added later with their own extension plus a manifest - no app changes or rebuild.
+Tadaima is site-agnostic: browser extensions watch their site, POST the activity to `http://127.0.0.1:3721/activity`, and Tadaima forwards it to Discord over the local IPC pipe. Site support lives in the **extension store** ([`store/`](store)) — install extensions from the dashboard, enable/disable them there, and delete them there. New sites need no app changes or rebuild.
 
 ## What is implemented (Go, v1)
 
@@ -12,7 +12,7 @@ Tadaima is site-agnostic: browser extensions watch their site, POST the activity
 - **Windows tray icon** (own Win32 message window + `Shell_NotifyIconW`) with Enable/Disable, Start with Windows, Open log / Open folder, Check for updates, and Exit.
 - **Full event-trace log** `tadaima.log` beside the executable: every function entry/exit, HTTP request/body, IPC frame, and config change. Rotates at 4 MiB with 2 backups; level configurable via `log_level` (`trace` by default).
 - **Self-updater** checks GitHub Releases every 6 hours (or on demand), downloads the release zip, swaps `tadaima.exe` atomically, and restarts - no elevated permissions.
-- **Plugin / store architecture** - built-in Miruro manifest plus `plugins/*.json` manifests and a hosted catalog (`presences/catalog.json`), installable from the dashboard. Ready for a built-in store of presences for other sites.
+- **Extension store** — the dashboard downloads extension packages from the GitHub-hosted catalog ([`store/catalog.json`](store/catalog.json)) into `extensions/<id>/`, installs their presence manifests, and manages them end-to-end (enable/disable, update, remove with browser self-uninstall).
 - **Single static executable** (`-trimpath -ldflags "-s -w -H=windowsgui"`), no runtime, no admin, no external Go dependencies.
 
 ## Install (recommended, per-user)
@@ -27,15 +27,52 @@ No administrator rights or UAC prompt. Creates Start Menu shortcuts and optional
 
 For manual/portable use, extract `tadaima-go-windows-amd64.zip` anywhere and run `tadaima.exe`.
 
-## Browser extension
+## Browser extensions & the store
 
-Any extension can talk to Tadaima. Load the Miruro one from `miruro-rpc-extension/` via `chrome://extensions` -> **Load unpacked** (v1.0.0+). It builds the complete activity for every page state - watch (title, episode line, cover, elapsed/remaining timestamps), anime details, search, and browsing screens - and relays it through its background worker, because Chrome's Local Network Access policy blocks page fetches to `127.0.0.1`.
+Every supported site is a small browser extension in the same style ([`store/extensions/miruro`](store/extensions/miruro), [`store/extensions/reanime`](store/extensions/reanime)). To add one:
 
-Open `http://127.0.0.1:3721/` for the local dashboard (status, enable/disable, update, store). To refresh after `tadaima.exe` is restarted, reload the Miruro tab or toggle the extension once.
+1. Open the dashboard at `http://127.0.0.1:3721/` — or **left-click any Tadaima extension's toolbar icon**, which opens (or focuses) it.
+2. In the **Store** section, click **Load Store Catalog**, then **Install** on an extension. The host downloads the package from this repo's `store/` directory into `extensions/<id>/` and installs its presence manifest.
+3. Chrome only allows unpacked extensions to be loaded by hand: open `chrome://extensions` (the dashboard has a button when a Tadaima extension is already loaded), enable **Developer mode**, click **Load unpacked**, and pick the folder shown in the dashboard.
+4. That's it. The dashboard's **Extensions & Presences** section now shows the extension with its state — toggle it on/off, open its folder, update it (after an update, press the extension's ⟳ icon on `chrome://extensions` once), or remove it. Removing deletes the local folder, the presence manifest, and the browser extension uninstalls itself on its next check (~a minute, or instantly while you're on the site).
 
-### Multi-tab behavior (Miruro)
+Store extensions announce themselves to the host (dashboard shows **loaded in browser**), and the host ignores activities from disabled presences — so enable/disable is enforced in both places.
 
-With several Miruro tabs open, only the **most recently opened/focused Miruro tab** drives the presence - the extension's background worker enforces this. When that tab is closed or navigates away, the next newest tab takes over immediately instead of the presence dropping or flickering between tabs.
+The Miruro extension can also be loaded the old way: download `miruro-rpc-extension.zip` from a release and **Load unpacked** it. Extensions loaded by hand (not through the dashboard) are never managed or auto-removed; only store-installed ones are.
+
+### Multi-tab behavior
+
+With several site tabs open, only the **most recently opened/focused tab** drives the presence - the extension's background worker enforces this. When that tab is closed or navigates away, the next newest tab takes over immediately instead of the presence dropping or flickering between tabs.
+
+### Adding a site to the store
+
+1. Create `store/extensions/<id>/` containing `manifest.json`, `background.js`, `content.js`, `iframe.js` and `icons/` — copy the Re:ANIME extension and adapt the site patterns and DOM scraping in `content.js`.
+2. Add an entry to `store/catalog.json`:
+
+```json
+{
+  "id": "example",
+  "name": "Example",
+  "version": "1.0.0",
+  "description": "…",
+  "hosts": ["example.com"],
+  "path": "store/extensions/example",
+  "presence": {
+    "id": "example",
+    "name": "Example",
+    "version": "1.0.0",
+    "match": { "plugin": "example", "hosts": ["example.com"] },
+    "defaults": { "large_image_key": "https://…/icon128.png", "large_image_text": "Example" }
+  }
+}
+```
+
+`path` is resolved against the catalog's `raw_base` (plain HTTPS file URLs, e.g. raw.githubusercontent.com). The host downloads `manifest.json` first and derives the full file list from it — no file lists to maintain. `built_in: true` (used by miruro) means the presence manifest is part of the host and only the extension files are installed. Push to the repo, press **Load Store Catalog** in the dashboard, install.
+
+Currently in the store:
+
+- **Miruro** — `miruro.tv / miruro.cx / miruro.online / miruro.to / miruro.bz`
+- **Re:ANIME** — `reanime.cz` (primary), `reanime.bz / reanime.wtf / reanime.to` (official domains, index: `reindex.to`)
 
 ## Config
 
@@ -48,15 +85,17 @@ With several Miruro tabs open, only the **most recently opened/focused Miruro ta
   "start_with_windows": true,
   "auto_update": true,
   "log_level": "trace",
-  "catalog_url": "https://raw.githubusercontent.com/TheBlissless/tadaima/main/presences/catalog.json",
+  "catalog_url": "https://raw.githubusercontent.com/TheBlissless/tadaima/main/store/catalog.json",
   "bridge_port": 3721
 }
 ```
 
+Installed extensions are tracked in `extensions.json` beside it; extension folders live in `extensions/`. Removing an extension there (via the dashboard) tombstones it so the browser extension uninstalls itself.
+
 ## Build & release
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\go\scripts\build.ps1 -Version 1.0.0
+powershell -ExecutionPolicy Bypass -File .\go\scripts\build.ps1 -Version 1.1.0
 ```
 
 Outputs in `go/build/`:
@@ -67,11 +106,11 @@ Outputs in `go/build/`:
 | `tadaima-go-setup.exe` | Per-user NSIS installer |
 | `tadaima-go-windows-amd64.zip` | Portable package / auto-updater asset |
 | `miruro-rpc-extension.zip` | Miruro browser extension (load unpacked) |
+| `reanime-rpc-extension.zip` | Re:ANIME browser extension (load unpacked) |
 
 A GitHub Actions workflow (`.github/workflows/release.yml`) builds and publishes these assets automatically when you push a `v*` tag (or run the workflow manually with a version).
 
 ## Repo layout
 
 - `go/` - Go host (complete)
-- `miruro-rpc-extension/` - Miruro browser extension
-- `presences/` - presence manifest catalog
+- `store/` - extension store: `catalog.json` + one folder per site extension in `extensions/`

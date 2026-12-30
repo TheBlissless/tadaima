@@ -51,21 +51,21 @@ try {
   Remove-Item $zipTmp -Recurse -Force
   Write-Host "    zip: $((Get-Item $zipPath).Length) bytes"
 
-  $extSrc = Join-Path (Split-Path -Parent $goRoot) "miruro-rpc-extension"
-  $extZip = Join-Path $buildDir "miruro-rpc-extension.zip"
-  $extTmp = Join-Path $buildDir ".extstage"
-  if (Test-Path $extTmp) { Remove-Item $extTmp -Recurse -Force }
-  New-Item -ItemType Directory -Force -Path (Join-Path $extTmp "miruro-rpc-extension") | Out-Null
-  Copy-Item (Join-Path $extSrc "manifest.json") (Join-Path $extTmp "miruro-rpc-extension\manifest.json") -Force
-  Copy-Item (Join-Path $extSrc "background.js") (Join-Path $extTmp "miruro-rpc-extension\background.js") -Force
-  Copy-Item (Join-Path $extSrc "content.js") (Join-Path $extTmp "miruro-rpc-extension\content.js") -Force
-  Copy-Item (Join-Path $extSrc "iframe.js") (Join-Path $extTmp "miruro-rpc-extension\iframe.js") -Force
-  New-Item -ItemType Directory -Force -Path (Join-Path $extTmp "miruro-rpc-extension\icons") | Out-Null
-  Copy-Item (Join-Path $extSrc "icons\*") (Join-Path $extTmp "miruro-rpc-extension\icons\") -Force
-  if (Test-Path $extZip) { Remove-Item $extZip -Force }
-  Compress-Archive -Path (Join-Path $extTmp "miruro-rpc-extension") -DestinationPath $extZip
-  Remove-Item $extTmp -Recurse -Force
-  Write-Host "    ext: $((Get-Item $extZip).Length) bytes"
+  # Every site extension under store/extensions/ ships as its own zip
+  # (miruro-rpc-extension.zip, reanime-rpc-extension.zip, ...).
+  $storeDir = Join-Path (Split-Path -Parent $goRoot) "store\extensions"
+  Get-ChildItem -Path $storeDir -Directory | ForEach-Object {
+    $name = $_.Name
+    $extZip = Join-Path $buildDir "$name-rpc-extension.zip"
+    $extTmp = Join-Path $buildDir ".extstage-$name"
+    if (Test-Path $extTmp) { Remove-Item $extTmp -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path (Join-Path $extTmp "$name-rpc-extension") | Out-Null
+    Copy-Item (Join-Path $_.FullName "*") (Join-Path $extTmp "$name-rpc-extension\") -Recurse -Force
+    if (Test-Path $extZip) { Remove-Item $extZip -Force }
+    Compress-Archive -Path (Join-Path $extTmp "$name-rpc-extension") -DestinationPath $extZip
+    Remove-Item $extTmp -Recurse -Force
+    Write-Host "    ext $name : $((Get-Item $extZip).Length) bytes"
+  }
 
   $installer = Join-Path $buildDir "tadaima-go-setup.exe"
   if (-not $SkipInstaller) {

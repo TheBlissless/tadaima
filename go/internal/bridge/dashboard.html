@@ -23,6 +23,7 @@ button{background:var(--panel2);color:var(--text);border:1px solid var(--line);b
 button:hover{background:#3f4147} button:active{transform:scale(.97)}
 button.primary{background:var(--accent);border-color:transparent;color:#fff}
 button.primary:hover{background:#4752c4} button:disabled{opacity:.5;cursor:default}
+button.danger:hover{background:rgba(242,63,67,.2);border-color:rgba(242,63,67,.4)}
 .switch{position:relative;width:40px;height:22px;border-radius:99px;background:#4e5058;border:0;padding:0;flex:none;transition:background .18s}
 .switch.on{background:var(--green)} .switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .18s}
 .switch.on::after{transform:translateX(18px)}
@@ -31,6 +32,12 @@ button.primary:hover{background:#4752c4} button:disabled{opacity:.5;cursor:defau
 .card b{font-size:13px} .card small{color:var(--muted);display:block}
 .actions{display:flex;gap:6px;flex-wrap:wrap} .msg{color:var(--muted);font-size:12px;min-height:18px;margin-top:8px}
 code{background:var(--panel2);padding:2px 6px;border-radius:4px;font-size:12px;color:#c9cdfb;word-break:break-all}
+.badge{display:inline-block;font-size:10px;text-transform:uppercase;letter-spacing:.05em;padding:1px 7px;border-radius:99px;background:rgba(88,101,242,.18);color:#a5adf9;margin-left:6px;vertical-align:1px}
+.badge.ok{background:rgba(35,165,90,.18);color:#7ee0a3}
+.help{background:rgba(88,101,242,.08);border:1px solid rgba(88,101,242,.25);border-radius:8px;padding:10px 12px;margin-top:10px;font-size:12.5px;color:#c9cdfb}
+.help ol{margin:6px 0 2px;padding-left:20px} .help li{margin:3px 0}
+.help .actions{margin-top:8px}
+.empty{color:var(--muted);font-size:13px;padding:4px 2px}
 footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px}
 </style>
 </head>
@@ -51,13 +58,19 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:18px}
 </section>
 
 <section>
-  <h2>Installed Presences</h2>
-  <div class="list" id="presences"></div>
-  <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+  <h2>Extensions &amp; Presences</h2>
+  <div class="list" id="extensions"></div>
+  <div class="msg" id="extMsg"></div>
+</section>
+
+<section>
+  <h2>Store</h2>
+  <div style="display:flex;gap:8px;align-items:center">
     <button id="loadCatalogBtn" class="primary">Load Store Catalog</button>
-    <span class="msg" id="storeMsg"></span>
+    <span class="msg" id="storeMsg" style="margin-top:0"></span>
   </div>
   <div class="list" id="catalog" style="margin-top:12px"></div>
+  <div class="help" id="installHelp" style="display:none"></div>
 </section>
 
 <section>
@@ -95,23 +108,55 @@ async function refresh() {
       : 'Enabled · checks GitHub Releases';
     $('logPath').textContent = state.log_path || '—';
     $('installUpdateBtn').disabled = !u.update_available;
-    renderPresences();
+    renderExtensions();
   } catch (e) { $('activity').textContent = 'Bridge unavailable: ' + e; }
 }
-function renderPresences() {
-  const el = $('presences'); el.innerHTML = '';
-  for (const p of state.presences || []) {
+function extById(id) {
+  return (state && state.extensions ? state.extensions : []).find(e => e.id === id) || null;
+}
+function renderExtensions() {
+  const el = $('extensions'); el.innerHTML = '';
+  const list = (state && state.extensions) || [];
+  if (!list.length) {
+    el.innerHTML = '<div class="empty">Nothing installed yet — open the Store below.</div>';
+    return;
+  }
+  for (const p of list) {
     const c = document.createElement('div'); c.className = 'card';
     const info = document.createElement('div');
-    info.innerHTML = '<b>' + esc(p.name) + '</b><small>' + esc(p.id) + ' · v' + esc(p.version) + (p.built_in ? ' · built-in' : '') + '</small>';
+    const badges =
+      (p.built_in ? '<span class="badge">built-in presence</span>' : '') +
+      (p.store_installed ? '<span class="badge">store</span>' : '') +
+      (p.browser && p.browser.loaded ? '<span class="badge ok">loaded in browser</span>' : '');
+    info.innerHTML = '<b>' + esc(p.name) + badges + '</b>' +
+      '<small>' + esc(p.id) + ' · v' + esc(p.version) +
+      (p.hosts && p.hosts.length ? ' · ' + esc(p.hosts.join(', ')) : '') + '</small>' +
+      (p.store_installed && p.folder ? '<small style="margin-top:2px"><code>' + esc(p.folder) + '</code></small>' : '');
     const act = document.createElement('div'); act.className = 'actions';
     const toggle = document.createElement('button');
-    toggle.textContent = p.enabled ? 'Enabled' : 'Disabled';
-    toggle.onclick = () => api('/api/presences/toggle', {id:p.id, enabled:!p.enabled}).then(()=>refresh());
+    toggle.className = 'switch' + (p.enabled ? ' on' : '');
+    toggle.title = p.enabled ? 'Disable presence' : 'Enable presence';
+    toggle.onclick = () => api('/api/extensions/toggle', {id: p.id, enabled: !p.enabled}).then(r => {
+      if (!r.ok) { $('extMsg').textContent = r.error || 'Toggle failed'; }
+      refresh();
+    });
     act.appendChild(toggle);
-    if (!p.built_in) {
-      const del = document.createElement('button'); del.textContent = 'Remove';
-      del.onclick = () => api('/api/presences/remove', {id:p.id}).then(()=>refresh());
+    if (p.store_installed) {
+      const folder = document.createElement('button');
+      folder.textContent = 'Open folder';
+      folder.onclick = () => api('/api/extensions/open', {id: p.id}).then(r => {
+        if (!r.ok) $('extMsg').textContent = r.error || 'Could not open folder';
+      });
+      act.appendChild(folder);
+      const del = document.createElement('button');
+      del.textContent = 'Remove'; del.className = 'danger';
+      del.onclick = () => {
+        if (!confirm('Remove ' + p.name + '? Its local folder is deleted and the browser extension removes itself on its next check.')) return;
+        api('/api/extensions/remove', {id: p.id}).then(r => {
+          $('extMsg').textContent = r.ok ? 'Removed ' + p.name + ' — the browser extension will uninstall itself shortly.' : (r.error || 'Remove failed');
+          refresh();
+        });
+      };
       act.appendChild(del);
     }
     c.append(info, act); el.appendChild(c);
@@ -120,18 +165,81 @@ function renderPresences() {
 function renderCatalog() {
   const el = $('catalog'); el.innerHTML = '';
   if (!catalog) return;
-  for (const item of catalog.presences || []) {
+  const items = catalog.extensions || [];
+  if (!items.length) { el.innerHTML = '<div class="empty">The catalog has no extensions yet.</div>'; return; }
+  for (const item of items) {
+    const inst = extById(item.id);
     const c = document.createElement('div'); c.className = 'card';
     const info = document.createElement('div');
-    info.innerHTML = '<b>' + esc(item.name) + '</b><small>' + esc(item.description || item.id) + ' · v' + esc(item.version || '1.0.0') + '</small>';
+    info.innerHTML = '<b>' + esc(item.name) + '</b>' +
+      '<small>' + esc(item.description || item.id) + '</small>' +
+      '<small>v' + esc(item.version) + (item.hosts && item.hosts.length ? ' · ' + esc(item.hosts.join(', ')) : '') + '</small>';
     const act = document.createElement('div'); act.className = 'actions';
-    const b = document.createElement('button'); b.className = 'primary'; b.textContent = 'Install';
-    b.onclick = () => api('/api/store/install', item).then(r => {
-      $('storeMsg').textContent = r.ok ? 'Installed ' + item.name : (r.error || 'Install failed');
-      refresh();
-    });
+    const b = document.createElement('button');
+    if (!inst || !inst.store_installed) {
+      b.className = 'primary'; b.textContent = 'Install';
+      b.onclick = () => installExtension(item);
+    } else if (inst.version && inst.version !== item.version) {
+      b.className = 'primary'; b.textContent = 'Update to v' + item.version;
+      b.onclick = () => installExtension(item);
+    } else {
+      b.textContent = 'Installed ✓'; b.disabled = true;
+    }
     act.appendChild(b); c.append(info, act); el.appendChild(c);
   }
+}
+async function installExtension(item) {
+  $('storeMsg').textContent = 'Downloading ' + item.name + '…';
+  try {
+    const r = await api('/api/store/extension/install', {id: item.id});
+    if (!r.ok) { $('storeMsg').textContent = r.error || 'Install failed'; return; }
+    const ext = r.extension || {};
+    $('storeMsg').textContent = item.name + ' v' + (ext.version || item.version) + ' downloaded.';
+    showInstallHelp(ext.folder || '', item);
+    await refresh(); renderCatalog();
+  } catch (e) { $('storeMsg').textContent = 'Install failed: ' + e; }
+}
+function showInstallHelp(folder, item) {
+  const h = $('installHelp'); h.style.display = 'block';
+  h.innerHTML =
+    '<b>Load ' + esc(item.name) + ' in Chrome</b> — Chrome only allows unpacked extensions to be loaded by hand:' +
+    '<ol>' +
+    '<li>Open <code>chrome://extensions</code> (button below or type it in the address bar) and turn on <b>Developer mode</b>.</li>' +
+    '<li>Click <b>Load unpacked</b>.</li>' +
+    '<li>Pick this folder: <code>' + esc(folder) + '</code></li>' +
+    '</ol>' +
+    '<div class="actions">' +
+    '<button class="primary" id="openChromeExtBtn">Open chrome://extensions</button>' +
+    '<button id="openExtFolderBtn">Open folder</button>' +
+    '<button id="copyFolderBtn">Copy folder path</button>' +
+    '</div>' +
+    '<div class="msg" style="margin-top:6px;color:var(--muted)">After updating an extension from the store, press its ⟳ refresh icon on chrome://extensions once.</div>';
+  $('openExtFolderBtn').onclick = () => api('/api/extensions/open', {id: item.id});
+  $('copyFolderBtn').onclick = () => navigator.clipboard && navigator.clipboard.writeText(folder);
+  $('openChromeExtBtn').onclick = openChromeExtensions;
+  updateChromeExtButton();
+}
+// chrome:// pages cannot be opened by a regular web page — ask a loaded
+// Tadaima extension to open it for us via externally_connectable.
+function loadedExtensionIds() {
+  return ((state && state.extensions) || [])
+    .filter(e => e.browser && e.browser.loaded && e.browser.extension_id)
+    .map(e => e.browser.extension_id);
+}
+function openChromeExtensions() {
+  if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.sendMessage) return;
+  for (const id of loadedExtensionIds()) {
+    try {
+      chrome.runtime.sendMessage(id, {type: 'TADAIMA_OPEN_EXTENSIONS'}, () => { void chrome.runtime.lastError; });
+    } catch (_) {}
+  }
+}
+function updateChromeExtButton() {
+  const btn = $('openChromeExtBtn');
+  if (!btn) return;
+  const ok = typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage && loadedExtensionIds().length > 0;
+  btn.disabled = !ok;
+  btn.title = ok ? '' : 'Needs any Tadaima extension already loaded in this browser';
 }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 $('enabledBtn').onclick = () => api('/api/toggle', {key:'enabled', value:!state.enabled}).then(()=>refresh());
@@ -139,7 +247,7 @@ $('autostartBtn').onclick = () => api('/api/toggle', {key:'autostart', value:!st
 $('autoUpdateBtn').onclick = () => api('/api/toggle', {key:'auto_update', value:!state.auto_update}).then(()=>refresh());
 $('checkUpdateBtn').onclick = () => { $('actionMsg').textContent = 'Checking GitHub Releases…'; api('/api/update', {apply:false}).then(r => {
   const u = r.update || {};
-  $('actionMsg').textContent = r.ok ? (u.update_available ? 'Update ' + u.latest_version + ' available' : 'Up to date') : (u.last_error || 'Check failed');
+  $('actionMsg').textContent = r.ok ? (u.update_available ? 'Update ' + u.latest_version + ' available' : 'Up to date') : (r.last_error || 'Check failed');
   refresh();
 }); };
 $('installUpdateBtn').onclick = () => { $('actionMsg').textContent = 'Installing update…'; api('/api/update', {apply:true}).then(()=>$('actionMsg').textContent='Restarting Tadaima…'); };

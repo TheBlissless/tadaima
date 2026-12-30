@@ -38,6 +38,12 @@ type App interface {
 	RemovePresence(string) error
 	SetPresenceEnabled(string, bool) error
 	Catalog(context.Context) (*store.Catalog, error)
+	Extensions() []store.ExtView
+	InstallStoreExtension(context.Context, string) (*store.Installed, error)
+	RemoveExtension(string) error
+	ExtensionSelf(string) store.SelfState
+	RegisterExtension(store.Registration) store.SelfState
+	OpenExtensionFolder(string) error
 	Version() string
 	LogPath() string
 	OpenDashboard()
@@ -59,11 +65,19 @@ func New(addr string, app App, log *logx.Logger) *Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/activity", s.handleActivity)
 	mux.HandleFunc("/status", s.handleStatus)
+	mux.HandleFunc("/healthz", s.handleHealthz)
 	mux.HandleFunc("/api/state", s.handleState)
 	mux.HandleFunc("/api/toggle", s.handleToggle)
 	mux.HandleFunc("/api/update", s.handleUpdate)
 	mux.HandleFunc("/api/store/catalog", s.handleCatalog)
 	mux.HandleFunc("/api/store/install", s.handleInstall)
+	mux.HandleFunc("/api/store/extension/install", s.handleExtensionInstall)
+	mux.HandleFunc("/api/extensions", s.handleExtensions)
+	mux.HandleFunc("/api/extensions/remove", s.handleExtensionRemove)
+	mux.HandleFunc("/api/extensions/toggle", s.handleExtensionToggle)
+	mux.HandleFunc("/api/extensions/open", s.handleExtensionOpen)
+	mux.HandleFunc("/api/extension/register", s.handleExtensionRegister)
+	mux.HandleFunc("/api/extension/self", s.handleExtensionSelf)
 	mux.HandleFunc("/api/presences/remove", s.handleRemove)
 	mux.HandleFunc("/api/presences/toggle", s.handlePresenceToggle)
 	mux.HandleFunc("/api/log", s.handleLog)
@@ -140,7 +154,23 @@ func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 		HeaderOrigin: firstHeader(r, "X-Tadaima-Origin", "X-MRPC-Origin"),
 	}
 	s.app.OnActivity(env)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "disabled": !s.app.Enabled()})
+	resp := map[string]any{"ok": true, "disabled": !s.app.Enabled()}
+	// Let the extension learn its store state (enable/disable/self-uninstall)
+	// straight from every activity reply — no extra round-trip needed.
+	if id := pluginHint(env.Plugin, env.HeaderPlugin); id != "" {
+		resp["ext"] = s.app.ExtensionSelf(id)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// pluginHint returns the extension id an activity came from.
+func pluginHint(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -157,12 +187,17 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"auto_update":      s.app.AutoUpdate(),
 		"update":           s.app.UpdateInfo(),
 		"presences":        s.app.Presences(),
+		"extensions":       s.app.Extensions(),
 		"log_path":         s.app.LogPath(),
 	})
 }
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	s.handleStatus(w, r)
+}
+
+func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": s.app.Version()})
 }
 
 func (s *Server) handleToggle(w http.ResponseWriter, r *http.Request) {
@@ -258,6 +293,113 @@ func (s *Server) handlePresenceToggle(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.app.SetPresenceEnabled(req.ID, *req.Enabled)
 	writeResult(w, err, s.app)
+}
+
+// handleExtensions lists installed extensions/presences for the dashboard.
+func (s *Server) handleExtensions(w http.ResponseWriter, r *http.Request) {
+	s.log.Enter()
+	defer s.log.Leave()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "extensions": s.app.Extensions()})
+}
+
+// handleExtensionInstall downloads a store-catalog extension by id.
+func (s *Server) handleExtensionInstall(w http.ResponseWriter, r *http.Request) {
+	s.log.Enter()
+	defer s.log.Leave()
+	var req struct {
+		ID string `json:"id"`
+	}
+	if !decode(r, &req) || req.ID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "missing id"})
+		return
+	}
+	inst, err := s.app.InstallStoreExtension(r.Context(), req.ID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "extension": inst})
+}
+
+// handleExtensionRemove deletes an installed extension (folder + presence +
+// tombstone for browser self-uninstall).
+func (s *Server) handleExtensionRemove(w http.ResponseWriter, r *http.Request) {
+	s.log.Enter()
+	defer s.log.Leave()
+	var req struct {
+		ID string `json:"id"`
+	}
+	if !decode(r, &req) || req.ID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "missing id"})
+		return
+	}
+	if err := s.app.RemoveExtension(req.ID); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "extensions": s.app.Extensions()})
+}
+
+// handleExtensionToggle maps the dashboard toggle to the presence enable
+// state (the host ignores activities of disabled presences either way).
+func (s *Server) handleExtensionToggle(w http.ResponseWriter, r *http.Request) {
+	s.log.Enter()
+	defer s.log.Leave()
+	var req struct {
+		ID      string `json:"id"`
+		Enabled *bool  `json:"enabled"`
+	}
+	if !decode(r, &req) || req.ID == "" || req.Enabled == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "missing id or enabled"})
+		return
+	}
+	if err := s.app.SetPresenceEnabled(req.ID, *req.Enabled); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "extensions": s.app.Extensions()})
+}
+
+// handleExtensionOpen opens the extension's local folder (Explorer) so the
+// user can point chrome://extensions' "Load unpacked" at it.
+func (s *Server) handleExtensionOpen(w http.ResponseWriter, r *http.Request) {
+	s.log.Enter()
+	defer s.log.Leave()
+	var req struct {
+		ID string `json:"id"`
+	}
+	if !decode(r, &req) || req.ID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "missing id"})
+		return
+	}
+	if err := s.app.OpenExtensionFolder(req.ID); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleExtensionRegister receives "I am loaded in the browser" heartbeats
+// from extension background workers and answers with their store state.
+func (s *Server) handleExtensionRegister(w http.ResponseWriter, r *http.Request) {
+	var reg store.Registration
+	if !decode(r, &reg) || reg.ID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "missing id"})
+		return
+	}
+	s.log.Trace("extension register: %s (%s)", reg.ID, reg.ExtensionID)
+	self := s.app.RegisterExtension(reg)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "self": self})
+}
+
+// handleExtensionSelf answers a single extension's store state.
+func (s *Server) handleExtensionSelf(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "missing id"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "self": s.app.ExtensionSelf(id)})
 }
 
 func (s *Server) handleLog(w http.ResponseWriter, r *http.Request) {

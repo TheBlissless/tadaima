@@ -14,7 +14,11 @@ import (
 
 const DefaultClientID = "1577062623277490327"
 const Repo = "TheBlissless/tadaima"
-const DefaultCatalogURL = "https://raw.githubusercontent.com/TheBlissless/tadaima/main/presences/catalog.json"
+const DefaultCatalogURL = "https://raw.githubusercontent.com/TheBlissless/tadaima/main/store/catalog.json"
+
+// LegacyCatalogURL was the v1 store (presence manifests only). Configs
+// pointing there are migrated to the v2 extension store automatically.
+const LegacyCatalogURL = "https://raw.githubusercontent.com/TheBlissless/tadaima/main/presences/catalog.json"
 
 // Config is the on-disk configuration.
 type Config struct {
@@ -76,7 +80,10 @@ func Load(path string, log *logx.Logger) (*Store, error) {
 		log.Warn("invalid bridge_port=%d, restoring 3721", cfg.BridgePort)
 		cfg.BridgePort = 3721
 	}
-	if cfg.CatalogURL == "" {
+	if cfg.CatalogURL == "" || cfg.CatalogURL == LegacyCatalogURL {
+		if cfg.CatalogURL == LegacyCatalogURL {
+			log.Info("migrating catalog_url from v1 presences to v2 extension store")
+		}
 		cfg.CatalogURL = DefaultCatalogURL
 	}
 	if cfg.LogLevel == "" {
