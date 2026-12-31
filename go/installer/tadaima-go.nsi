@@ -39,11 +39,20 @@ Section "Tadaima (required)" SEC_MAIN
   ; Stop a running copy so files can be replaced cleanly — a running
   ; executable cannot be opened for writing, so the install would fail.
   ; Ask first (a clean exit also removes the tray icon), give it a moment,
-  ; then force whatever is left before overwriting.
+  ; then force whatever is left.
   ExecWait '"$SYSDIR\taskkill.exe" /IM tadaima.exe' $0
   Sleep 700
   ExecWait '"$SYSDIR\taskkill.exe" /F /IM tadaima.exe' $0
   Sleep 300
+  ; If a copy still survives (e.g. it was started elevated and taskkill
+  ; was denied), its file cannot be overwritten — but a running executable
+  ; CAN be renamed. Move it aside like the in-app updater does, so the
+  ; install never fails on a locked tadaima.exe. The next start removes
+  ; the leftover automatically.
+  Delete "$INSTDIR\tadaima.exe.old"
+  IfFileExists "$INSTDIR\tadaima.exe" 0 tadaima_renamed
+    Rename "$INSTDIR\tadaima.exe" "$INSTDIR\tadaima.exe.old"
+  tadaima_renamed:
 
   ; Migrate: remove the predecessor "mrpc" install if present (its autostart
   ; entry would otherwise point at a deleted executable).
